@@ -17,6 +17,7 @@ from src.config import settings
 from src.utils.logger import get_logger
 from src.offline.batch_feature_job import run_batch_feature_pipeline
 from src.quality.feature_monitoring import generate_feature_drift_report
+from src.ml.prepare_dataset import prepare_training_dataset
 from src.ml.train import train_ensemble_pipeline
 
 logger = get_logger(__name__)
@@ -85,6 +86,8 @@ def task_model_training(trigger_reason: str = "SCHEDULED_WEEKLY_CRON") -> dict:
     """Step 4: Trains or Retrains Model Ensemble (XGBoost + LightGBM Blending)."""
     logger.info(f"[STEP 4/4] Executing Model Ensemble Training (CT Trigger Reason: '{trigger_reason}')")
     try:
+        logger.info("Refreshing ML Training Dataset prior to Model Retraining...")
+        prepare_training_dataset()
         report = train_ensemble_pipeline()
         logger.info(f"Step 4 PASSED: Model Ensemble Trained via '{trigger_reason}' (PR-AUC: {report['metrics']['ensemble']['pr_auc']}, ROC-AUC: {report['metrics']['ensemble']['roc_auc']})")
         return {"status": "SUCCESS", "report": report, "trigger_reason": trigger_reason}

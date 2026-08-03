@@ -42,12 +42,12 @@ def upload_file_to_minio(
         logger.error(f"Local file does not exist for upload: '{path}'")
         return False
 
-    client = get_minio_client()
-    ensure_bucket_exists(client, bucket_name)
     try:
+        client = get_minio_client()
+        ensure_bucket_exists(client, bucket_name)
         client.fput_object(bucket_name, object_name, str(path))
         logger.info(f"Uploaded '{path}' to MinIO: '{bucket_name}/{object_name}'")
         return True
     except Exception as e:
-        logger.error(f"Failed to upload '{path}' to MinIO: {e}")
+        logger.warning(f"MinIO S3 storage upload skipped/unreachable: {e}")
         return False

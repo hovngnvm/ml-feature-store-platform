@@ -39,8 +39,8 @@ def generate_feature_drift_report(
         and pd.api.types.is_numeric_dtype(current_df[col])
     ]
 
-    ref_features = reference_df[feature_cols].dropna()
-    curr_features = current_df[feature_cols].dropna()
+    ref_features = reference_df[feature_cols].fillna(0.0)
+    curr_features = current_df[feature_cols].fillna(0.0)
 
     if ref_features.empty or curr_features.empty:
         logger.warning("[Evidently AI] Numeric feature columns are empty after filtering.")
