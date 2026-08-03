@@ -25,6 +25,10 @@ card_batch_feature_view = FeatureView(
         Field(name="days_since_last_trans", dtype=Float64)
     ],
     online=True,
-    source=batch_file_source
+    source=batch_file_source,
 )
+
+BATCH_FEATURE_REFS: list[str] = [
+    f"card_batch_features:{field.name}" for field in card_batch_feature_view.schema
+]
 

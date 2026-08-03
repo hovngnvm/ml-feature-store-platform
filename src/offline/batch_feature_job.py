@@ -59,11 +59,11 @@ def run_batch_feature_pipeline(dataset_path: str | Path = settings.raw_csv_path)
         SELECT
             card_id,
             CAST(NOW() AS TIMESTAMP) AS event_timestamp,
-            COUNT(transaction_id) AS trans_count_30d,
-            COUNT(CASE WHEN transaction_dt >= (MAX_DT - 7 * 86400) THEN 1 END) AS trans_count_7d,
-            AVG(amount) AS avg_amount_30d,
-            MAX(amount) AS max_amount_30d,
-            COUNT(DISTINCT addr1) AS distinct_addr_7d,
+            COUNT(CASE WHEN transaction_dt >= (MAX_DT - 2592000) THEN 1 END) AS trans_count_30d,
+            COUNT(CASE WHEN transaction_dt >= (MAX_DT - 604800) THEN 1 END) AS trans_count_7d,
+            COALESCE(ROUND(AVG(CASE WHEN transaction_dt >= (MAX_DT - 2592000) THEN amount END), 2), 0.0) AS avg_amount_30d,
+            COALESCE(ROUND(MAX(CASE WHEN transaction_dt >= (MAX_DT - 2592000) THEN amount END), 2), 0.0) AS max_amount_30d,
+            COUNT(DISTINCT CASE WHEN transaction_dt >= (MAX_DT - 604800) THEN addr1 END) AS distinct_addr_7d,
             COALESCE(AVG(d4), 0.0) AS days_since_last_trans
         FROM raw_transactions,
              (SELECT MAX(transaction_dt) AS MAX_DT FROM raw_transactions)

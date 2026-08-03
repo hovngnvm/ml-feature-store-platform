@@ -20,7 +20,7 @@ from kafka import KafkaConsumer, KafkaProducer
 
 from src.config import settings
 from src.utils.logger import get_logger
-from src.utils.redis_client import get_redis_client
+from src.utils.redis_client import get_redis_client, format_card_stream_key, format_card_window_key
 from src.utils.minio_client import upload_file_to_minio
 
 logger = get_logger(__name__)
@@ -101,8 +101,9 @@ def setup_flink_environment() -> tuple[Any, Any]:
         from pyflink.table import StreamTableEnvironment, EnvironmentSettings
     except (ImportError, ModuleNotFoundError) as exc:
         raise RuntimeError(
-            "PyFlink is required when running with --engine flink, but is not installed. "
-            "Install apache-flink and ensure Java 11 JDK is available."
+            "PyFlink is required when running with --engine flink. "
+            "To run Flink mode, start the container via 'docker compose --profile flink up -d' "
+            "or use the default standalone engine '--engine direct'."
         ) from exc
 
     try:
@@ -127,7 +128,8 @@ def setup_flink_environment() -> tuple[Any, Any]:
 
 def register_feature_sink_and_execute(t_env: Any) -> None:
     """Defines feature sink and submits streaming sliding window aggregation job on Flink."""
-    sink_ddl = """
+    sink_topic = f"{settings.kafka_topic}_features_sink"
+    sink_ddl = f"""
         CREATE TABLE IF NOT EXISTS card_stream_features_sink (
             card_id STRING,
             window_start TIMESTAMP(3),
@@ -138,11 +140,14 @@ def register_feature_sink_and_execute(t_env: Any) -> None:
             c2_count_sum_1h DOUBLE,
             PRIMARY KEY (card_id) NOT ENFORCED
         ) WITH (
-            'connector' = 'print'
+            'connector' = 'kafka',
+            'topic' = '{sink_topic}',
+            'properties.bootstrap.servers' = '{settings.kafka_broker}',
+            'format' = 'json'
         );
     """
     t_env.execute_sql(sink_ddl)
-    logger.info("Registered Flink Feature Sink Table 'card_stream_features_sink'.")
+    logger.info(f"Registered Flink Kafka Feature Sink Table 'card_stream_features_sink' on topic '{sink_topic}'.")
 
     insert_sql = """
         INSERT INTO card_stream_features_sink
@@ -242,12 +247,35 @@ class DualPathRedisFeatureSink:
         })
 
         card_history = self.windows[card_id]
+        cutoff_24h = event_ts - 86400
+
+        # State Hydration from Redis Sorted Sets if process was restarted
+        zset_key = format_card_window_key(card_id)
+        if not card_history and self.redis_client is not None:
+            try:
+                raw_members = self.redis_client.zrangebyscore(zset_key, cutoff_24h, "+inf")
+                for m in raw_members:
+                    parts = str(m).split(":")
+                    if len(parts) >= 3:
+                        card_history.append((float(parts[0]), float(parts[1]), float(parts[2])))
+            except Exception:
+                pass
+
         card_history.append((event_ts, amount, c2))
 
         # Evict records older than 24h (86400s)
-        cutoff_24h = event_ts - 86400
         while card_history and card_history[0][0] < cutoff_24h:
             card_history.popleft()
+
+        # ponytail: in-memory deque window state with Redis Sorted Sets persistence for crash resilience
+        if self.redis_client is not None:
+            try:
+                member = f"{event_ts}:{amount}:{c2}"
+                self.redis_client.zadd(zset_key, {member: event_ts})
+                self.redis_client.zremrangebyscore(zset_key, "-inf", cutoff_24h)
+                self.redis_client.expire(zset_key, 86400)
+            except Exception:
+                pass
 
         cutoff_1m = event_ts - 60
         cutoff_5m = event_ts - 300
@@ -286,7 +314,7 @@ class DualPathRedisFeatureSink:
             "last_updated": event_dt.isoformat()
         }
 
-        redis_key = f"card:{card_id}:stream_features"
+        redis_key = format_card_stream_key(card_id)
         try:
             self.redis_client.hset(redis_key, mapping={k: str(v) for k, v in feature_vector.items()})
         except Exception as e:
