@@ -19,9 +19,21 @@ from feast import FeatureStore
 from src.config import settings
 from src.utils.logger import get_logger
 from src.ml.ensemble import FraudModelEnsemble, derive_transaction_features
-from src.utils.redis_client import get_redis_client, check_redis_health
+from src.utils.redis_client import get_redis_client, check_redis_health, format_card_stream_key
+from feature_repository.features import BATCH_FEATURE_REFS
 
 logger = get_logger(__name__)
+
+STREAM_FEATURE_NAMES: tuple[str, ...] = (
+    "trans_count_1m",
+    "trans_count_5m",
+    "trans_count_1h",
+    "total_amount_1h",
+    "avg_amount_1h",
+    "avg_amount_24h",
+    "stddev_amount_24h",
+    "max_amount_24h",
+)
 
 ensemble_model: FraudModelEnsemble | None = None
 feast_store = None
@@ -44,19 +56,20 @@ async def lifespan(app: FastAPI):
     else:
         logger.warning(f"Ensemble Model artifact not found at '{settings.model_artifact_path}'. Run src/ml/train.py first.")
 
-    if Path(settings.feature_repo_dir).exists():
+    if feast_store is None and Path(settings.feature_repo_dir).exists():
         try:
             feast_store = FeatureStore(repo_path=settings.feature_repo_dir)
             logger.info(f"Feast FeatureStore initialized from '{settings.feature_repo_dir}'")
         except Exception as e:
             logger.warning(f"Could not load Feast FeatureStore: {e}")
 
-    try:
-        redis_client = get_redis_client()
-        if check_redis_health(redis_client):
-            logger.info(f"Redis direct connection established to {settings.redis_host}:{settings.redis_port}")
-    except Exception as e:
-        logger.warning(f"Redis direct connection notice: {e}")
+    if redis_client is None:
+        try:
+            redis_client = get_redis_client()
+            if check_redis_health(redis_client):
+                logger.info(f"Redis direct connection established to {settings.redis_host}:{settings.redis_port}")
+        except Exception as e:
+            logger.warning(f"Redis direct connection notice: {e}")
 
     yield
 
@@ -146,10 +159,36 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
 
     card_id = str(req.card_id)
     curr_amount = float(req.current_amount)
+    decision_th = float(getattr(ensemble_model, "optimal_threshold", 0.5))
+
+    # Fail-Closed Guard: If Redis client is configured but unreachable -> Alert Manual Review
+    if redis_client is not None and not check_redis_health(redis_client):
+        elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+        logger.error(f"[INFRA OUTAGE] Redis is unreachable for card '{card_id}'. Activating Fail-Closed Manual Review.")
+        return PredictionResponse(
+            card_id=card_id,
+            is_fraud=1,
+            fraud_score=1.0,
+            decision="ALERT: INFRA_OUTAGE_MANUAL_REVIEW",
+            decision_threshold=round(decision_th, 4),
+            xgb_score=1.0,
+            lgb_score=1.0,
+            latency_ms=round(elapsed_ms, 2),
+            features_used={},
+        )
+
     is_cold_start = True
 
     # Baseline Cold-Start Features (Safe Defaults for unseen cards)
     online_features: dict[str, float] = {
+        "trans_count_1m": 1.0,
+        "trans_count_5m": 1.0,
+        "trans_count_1h": 1.0,
+        "total_amount_1h": curr_amount,
+        "avg_amount_1h": curr_amount,
+        "avg_amount_24h": curr_amount,
+        "stddev_amount_24h": 0.0,
+        "max_amount_24h": curr_amount,
         "trans_count_7d": 1.0,
         "trans_count_30d": 1.0,
         "avg_amount_30d": curr_amount,
@@ -159,36 +198,36 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
         "TransactionAmt": curr_amount,
     }
 
-    # Retrieve Online Features via Feast Online Store
-    if feast_store and redis_client is not None and check_redis_health(redis_client):
+    # Fetch real-time velocity features from Redis
+    if redis_client is not None:
+        try:
+            stream_data = redis_client.hgetall(format_card_stream_key(card_id))
+            for metric in STREAM_FEATURE_NAMES:
+                if metric in stream_data:
+                    online_features[metric] = float(stream_data[metric])
+                    is_cold_start = False
+        except Exception as e:
+            logger.warning(f"Redis stream feature lookup error for card '{card_id}': {e}")
+
+    # Fetch batch historical features via Feast
+    if feast_store and redis_client is not None:
         try:
             res_dict = feast_store.get_online_features(
-                features=[
-                    "card_batch_features:trans_count_7d",
-                    "card_batch_features:trans_count_30d",
-                    "card_batch_features:avg_amount_30d",
-                    "card_batch_features:max_amount_30d",
-                    "card_batch_features:distinct_addr_7d",
-                    "card_batch_features:days_since_last_trans"
-                ],
-                entity_rows=[{"card_id": card_id}]
+                features=BATCH_FEATURE_REFS,
+                entity_rows=[{"card_id": card_id}],
             ).to_dict()
 
             expected_numeric_features = set(ensemble_model.feature_names)
-            found_any = False
             for key, val_list in res_dict.items():
                 col_name = key.split(":")[-1]
                 if col_name in expected_numeric_features and val_list and val_list[0] is not None and not np.isnan(val_list[0]):
                     try:
                         online_features[col_name] = float(val_list[0])
-                        found_any = True
+                        is_cold_start = False
                     except (ValueError, TypeError):
                         pass
-            if found_any:
-                is_cold_start = False
         except Exception as e:
             logger.warning(f"Feast online feature lookup error for card '{card_id}': {e}")
-            pass
 
     # Compute Derived Features
     avg_30d = online_features.get("avg_amount_30d", curr_amount)
@@ -205,8 +244,6 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
     xgb_score = float(ensemble_model.xgb_model.predict_proba(input_df)[0, 1])
     lgb_score = float(ensemble_model.lgb_model.predict_proba(input_df)[0, 1])
 
-    # Evaluate against Dynamic Optimal Decision Threshold
-    decision_th = float(getattr(ensemble_model, "optimal_threshold", 0.5))
     is_fraud = 1 if fraud_score >= decision_th else 0
     decision = "ALERT: FRAUD DETECTED" if is_fraud == 1 else "APPROVED"
 
@@ -223,7 +260,7 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
         xgb_score=round(xgb_score, 4),
         lgb_score=round(lgb_score, 4),
         latency_ms=round(elapsed_ms, 2),
-        features_used={k: round(v, 2) for k, v in online_features.items()}
+        features_used={k: round(float(v), 2) for k, v in online_features.items()}
     )
 
 

@@ -3,10 +3,12 @@ import json
 import time
 import joblib
 import pandas as pd
-import numpy as np
 import streamlit as st
 import matplotlib.pyplot as plt
-import shap
+try:
+    import shap
+except (ImportError, ModuleNotFoundError):
+    shap = None
 
 # Page Configuration
 st.set_page_config(
@@ -18,7 +20,8 @@ st.set_page_config(
 
 from src.config import settings
 from src.ml.ensemble import FraudModelEnsemble, derive_transaction_features
-from src.utils.redis_client import get_redis_client
+from src.utils.redis_client import get_redis_client, format_card_stream_key
+from src.api.main import STREAM_FEATURE_NAMES
 
 MODEL_PATH = Path(settings.model_artifact_path)
 REPORT_JSON_PATH = Path(settings.report_json_path)
@@ -26,7 +29,7 @@ DRIFT_HTML_PATH = Path(settings.dashboard_dir) / "feature_drift_report.html"
 
 
 @st.cache_resource
-def load_ensemble_model() -> Any:
+def load_ensemble_model() -> FraudModelEnsemble | None:
     """Loads and caches trained Model Ensemble pipeline."""
     if MODEL_PATH.is_file():
         try:
@@ -50,7 +53,38 @@ def load_evaluation_report() -> dict | None:
 
 @st.cache_data
 def get_card_historical_features(card_id_str: str) -> tuple[dict[str, float], bool]:
-    """Lookup real features from batch_features.parquet or return cold-start baseline."""
+    """Lookup real features from batch_features.parquet & Redis or return cold-start baseline."""
+    features = {
+        "trans_count_1m": 1.0,
+        "trans_count_5m": 1.0,
+        "trans_count_1h": 1.0,
+        "total_amount_1h": 100.0,
+        "avg_amount_1h": 100.0,
+        "avg_amount_24h": 100.0,
+        "stddev_amount_24h": 0.0,
+        "max_amount_24h": 100.0,
+        "trans_count_7d": 1.0,
+        "trans_count_30d": 1.0,
+        "avg_amount_30d": 100.0,
+        "max_amount_30d": 200.0,
+        "distinct_addr_7d": 1.0,
+        "days_since_last_trans": 0.0,
+    }
+    found = False
+
+    # Lookup Redis stream features
+    try:
+        r = get_redis_client()
+        sdata = r.hgetall(format_card_stream_key(card_id_str))
+        if sdata:
+            for k in STREAM_FEATURE_NAMES:
+                if k in sdata:
+                    features[k] = float(sdata[k])
+                    found = True
+    except Exception:
+        pass
+
+    # Lookup Batch Parquet features
     parquet_path = Path(settings.batch_parquet_path)
     if parquet_path.is_file():
         try:
@@ -58,25 +92,14 @@ def get_card_historical_features(card_id_str: str) -> tuple[dict[str, float], bo
             matched = df[df["card_id"].astype(str) == str(card_id_str)]
             if not matched.empty:
                 row = matched.iloc[0]
-                return {
-                    "trans_count_7d": float(row.get("trans_count_7d", 1.0)),
-                    "trans_count_30d": float(row.get("trans_count_30d", 5.0)),
-                    "avg_amount_30d": float(row.get("avg_amount_30d", 150.0)),
-                    "max_amount_30d": float(row.get("max_amount_30d", 500.0)),
-                    "distinct_addr_7d": float(row.get("distinct_addr_7d", 1.0)),
-                    "days_since_last_trans": float(row.get("days_since_last_trans", 2.0)),
-                }, True
+                for col in ["trans_count_7d", "trans_count_30d", "avg_amount_30d", "max_amount_30d", "distinct_addr_7d", "days_since_last_trans"]:
+                    if col in row:
+                        features[col] = float(row[col])
+                found = True
         except Exception:
             pass
 
-    return {
-        "trans_count_7d": 1.0,
-        "trans_count_30d": 1.0,
-        "avg_amount_30d": 100.0,
-        "max_amount_30d": 200.0,
-        "distinct_addr_7d": 1.0,
-        "days_since_last_trans": 1.0,
-    }, False
+    return features, found
 
 # Custom Glassmorphic Dark Styling
 st.markdown("""
@@ -150,14 +173,43 @@ with tab1:
     with col_result:
         st.markdown("### 🎯 Decision & Risk Scoring Result")
         if btn_predict:
-            if model_pipeline is None:
-                st.error("Model is not loaded! Please run `python src/ml/train.py` first.")
-            else:
-                start_t = time.perf_counter()
-                
+            start_t = time.perf_counter()
+            api_url = f"http://localhost:{settings.api_port}/predict"
+            api_res = None
+
+            # Try calling live FastAPI Serving REST API first
+            try:
+                import json
+                import urllib.request
+                req_data = json.dumps({"card_id": str(card_id), "current_amount": float(amount)}).encode("utf-8")
+                req = urllib.request.Request(api_url, data=req_data, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=1) as resp:
+                    if resp.status == 200:
+                        api_res = json.loads(resp.read().decode("utf-8"))
+            except Exception:
+                pass
+
+            if api_res:
+                fraud_score = float(api_res["fraud_score"])
+                xgb_p = float(api_res.get("xgb_score", fraud_score))
+                lgb_p = float(api_res.get("lgb_score", fraud_score))
+                decision_th = float(api_res.get("decision_threshold", 0.5))
+                is_fraud = api_res.get("is_fraud", 1) == 1
+                decision_str = api_res.get("decision", "APPROVED")
+                status_class = "status-fraud" if is_fraud else "status-approved"
+                latency_ms = float(api_res.get("latency_ms", (time.perf_counter() - start_t) * 1000.0))
+                st.caption("⚡ Phục vụ qua live FastAPI `/predict` endpoint (HTTP 200)")
+                if model_pipeline is not None:
+                    curr_features = dict(card_features)
+                    if "features_used" in api_res:
+                        curr_features.update(api_res["features_used"])
+                    input_df = pd.DataFrame([curr_features])[model_pipeline.feature_names].fillna(0.0)
+                else:
+                    input_df = None
+            elif model_pipeline is not None:
                 curr_amount = float(amount)
-                avg_30d = float(card_features["avg_amount_30d"])
-                max_30d = float(card_features["max_amount_30d"])
+                avg_30d = float(card_features.get("avg_amount_30d", curr_amount))
+                max_30d = float(card_features.get("max_amount_30d", curr_amount))
 
                 online_features = dict(card_features)
                 online_features["TransactionAmt"] = curr_amount
@@ -166,7 +218,7 @@ with tab1:
                 )
 
                 feature_cols = model_pipeline.feature_names
-                input_df = pd.DataFrame([online_features])[feature_cols]
+                input_df = pd.DataFrame([online_features])[feature_cols].fillna(0.0)
 
                 fraud_score = float(model_pipeline.predict_proba(input_df)[0, 1])
                 xgb_p = float(model_pipeline.xgb_model.predict_proba(input_df)[0, 1])
@@ -177,7 +229,13 @@ with tab1:
                 is_fraud = fraud_score >= decision_th
                 decision_str = "🚨 ALERT: FRAUD DETECTED" if is_fraud else "✅ APPROVED (LEGITIMATE)"
                 status_class = "status-fraud" if is_fraud else "status-approved"
+                st.caption("ℹ️ Phục vụ qua local Model Pipeline (FastAPI offline)")
+            else:
+                st.error("Model chưa được huấn luyện và FastAPI server chưa chạy! Hãy chạy `python -m src.ml.train` trước.")
+                decision_str = None
+                input_df = None
 
+            if decision_str:
                 st.markdown(f'<div class="{status_class}">{decision_str}</div>', unsafe_allow_html=True)
                 st.markdown(f"**Fraud Risk Score:** `{fraud_score * 100:.2f}%` | **Cost-Optimal Threshold (θ):** `{decision_th * 100:.2f}%` | **SLA Latency:** `{latency_ms:.2f} ms`")
 
@@ -192,7 +250,7 @@ with tab1:
     st.subheader("🔍 SHAP Feature Explainability Analysis")
     st.write("Understand **WHY** the model assigned this prediction score by inspecting feature contribution values.")
 
-    if model_pipeline and btn_predict:
+    if model_pipeline and btn_predict and input_df is not None and shap is not None:
         try:
             explainer = shap.TreeExplainer(model_pipeline.xgb_model)
             shap_values = explainer(input_df)
@@ -271,7 +329,7 @@ with tab3:
         try:
             r = get_redis_client()
             r.ping()
-            key_name = f"card:{lookup_card}:stream_features"
+            key_name = format_card_stream_key(lookup_card)
             data_hash = r.hgetall(key_name)
             if data_hash:
                 st.success(f"Found Redis Key: `{key_name}`")
