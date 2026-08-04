@@ -26,7 +26,6 @@ def get_redis_client() -> redis.Redis:
 
 
 def check_redis_health(client: redis.Redis | None = None) -> bool:
-
     """Probes Redis connection health."""
     try:
         r = client or get_redis_client()
@@ -34,3 +33,13 @@ def check_redis_health(client: redis.Redis | None = None) -> bool:
     except (redis.RedisError, ConnectionError, OSError, Exception) as e:
         logger.warning(f"Redis healthcheck probe failed: {e}")
         return False
+
+
+def format_card_stream_key(card_id: str | int) -> str:
+    """Returns canonical Redis key for real-time stream features of a card."""
+    return f"card:{card_id}:stream_features"
+
+
+def format_card_window_key(card_id: str | int) -> str:
+    """Returns canonical Redis Sorted Set key for sliding window event persistence."""
+    return f"card:{card_id}:events_window"
