@@ -33,6 +33,14 @@ def assemble_feature_payload(
 
 
     feature_dict = {
+        "trans_count_1m": cached.get("trans_count_1m", 1.0),
+        "trans_count_5m": cached.get("trans_count_5m", 1.0),
+        "trans_count_1h": cached.get("trans_count_1h", 1.0),
+        "total_amount_1h": cached.get("total_amount_1h", current_amount),
+        "avg_amount_1h": cached.get("avg_amount_1h", current_amount),
+        "avg_amount_24h": cached.get("avg_amount_24h", current_amount),
+        "stddev_amount_24h": cached.get("stddev_amount_24h", 0.0),
+        "max_amount_24h": cached.get("max_amount_24h", current_amount),
         "trans_count_7d": cached.get("trans_count_7d", 1),
         "trans_count_30d": cached.get("trans_count_30d", 5),
         "avg_amount_30d": avg_30d,
@@ -58,6 +66,14 @@ def run_latency_benchmark(num_iterations: int = 1000, save_report: bool = True) 
 
     online_cache = {
         "11556": {
+            "trans_count_1m": 1.0,
+            "trans_count_5m": 2.0,
+            "trans_count_1h": 2.0,
+            "total_amount_1h": 150.0,
+            "avg_amount_1h": 75.0,
+            "avg_amount_24h": 65.0,
+            "stddev_amount_24h": 15.0,
+            "max_amount_24h": 200.0,
             "trans_count_7d": 4,
             "trans_count_30d": 18,
             "avg_amount_30d": 120.5,
