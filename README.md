@@ -1,14 +1,10 @@
-# Real-Time ML Feature Store & Fraud Detection Platform
+# Real-time ML feature store and fraud detection platform
 
-## Project Overview
+## Project overview
 
-A **Real-Time Machine Learning Feature Store & Low-Latency Model Serving Platform** built for high-throughput credit card fraud detection. The platform unifies **Dual-Path Feature Processing** (PyFlink streaming window aggregations & DuckDB batch historical transforms), manages feature lifecycle via **Feast** (Redis online store for sub-1ms low-latency retrieval & MinIO S3 offline store for point-in-time joins), enforces schema data quality through a **Vectorized Data Quality Gate**, monitors feature drift via **Evidently AI**, trains an **XGBoost + LightGBM Model Ensemble** with SHAP explainability, serves online inference via **FastAPI**, orchestrates automated continuous training (CT) through **Prefect 3**, and provides operational observability using **Prometheus** and **Streamlit**.
+This platform serves XGBoost and LightGBM fraud detection ensembles through FastAPI under a sub-50ms P95 latency budget. It pairs PyFlink streaming window aggregations with DuckDB batch transforms, using Feast with Redis for sub-1ms online lookups and MinIO S3 for historical joins. Prefect 3 orchestrates continuous training, with drift monitoring from Evidently AI and telemetry exported to Prometheus and Streamlit.
 
-**Business Goal:** Detect anomalous and fraudulent financial transactions in real-time under a strict **< 50ms P95 API Latency SLA** (with sub-1ms Redis feature lookup), preventing financial loss while minimizing false positives through a unified 17-feature serving vector, zero lookahead leakage temporal transforms, fail-closed outage guards, and automated drift-triggered continuous retraining.
-
----
-
-## Architecture & Tech Stack
+## Architecture and tech stack
 
 ```mermaid
 flowchart TD
@@ -84,35 +80,30 @@ flowchart TD
     classDef viz fill:#FAE8FF,stroke:#D946EF,color:#701A75,stroke-width:2px;
 ```
 
-* **Workflow Orchestration:** ![Prefect](https://img.shields.io/badge/Prefect-3.8.1-070219?style=flat&logo=prefect&logoColor=white)
-* **Stream Processing:** ![Apache Flink](https://img.shields.io/badge/Apache%20Flink-1.18.1-E6522C?style=flat&logo=apacheflink&logoColor=white) (`PyFlink`) + ![Redpanda](https://img.shields.io/badge/Redpanda-Kafka-EC1C24?style=flat&logo=redpanda&logoColor=white)
-* **Batch Processing:** ![DuckDB](https://img.shields.io/badge/DuckDB-0.10.1-FFF000?style=flat&logo=duckdb&logoColor=black)
-* **Feature Store Engine:** ![Feast](https://img.shields.io/badge/Feast-0.38.0-3776AB?style=flat&logo=feast&logoColor=white)
-* **Storage Layer:** ![Redis](https://img.shields.io/badge/Redis-7.2-DC382D?style=flat&logo=redis&logoColor=white) (Online Store) + ![MinIO](https://img.shields.io/badge/MinIO-S3-C72C48?style=flat&logo=minio&logoColor=white) (Offline Lakehouse)
-* **Data Quality & Governance:** ![Evidently AI](https://img.shields.io/badge/Evidently%20AI-0.4.0-6366F1?style=flat)
-* **Machine Learning & Serving:** ![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-1.4.1-F7931E?style=flat&logo=scikitlearn&logoColor=white) + ![FastAPI](https://img.shields.io/badge/FastAPI-0.110.0-009688?style=flat&logo=fastapi&logoColor=white)
-* **Dashboard & Observability:** ![Streamlit](https://img.shields.io/badge/Streamlit-1.32-FF4B4B?style=flat&logo=streamlit&logoColor=white) + ![Prometheus](https://img.shields.io/badge/Prometheus-2.50.0-E6522C?style=flat&logo=prometheus&logoColor=white)
-* **Containerization:** ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)
+- Workflow orchestration: ![Prefect](https://img.shields.io/badge/Prefect-3.8.1-070219?style=flat&logo=prefect&logoColor=white)
+- Stream processing: ![Apache Flink](https://img.shields.io/badge/Apache%20Flink-1.18.1-E6522C?style=flat&logo=apacheflink&logoColor=white) (`PyFlink`) + ![Redpanda](https://img.shields.io/badge/Redpanda-Kafka-EC1C24?style=flat&logo=redpanda&logoColor=white)
+- Batch processing: ![DuckDB](https://img.shields.io/badge/DuckDB-0.10.1-FFF000?style=flat&logo=duckdb&logoColor=black)
+- Feature store: ![Feast](https://img.shields.io/badge/Feast-0.38.0-3776AB?style=flat&logo=feast&logoColor=white)
+- Storage: ![Redis](https://img.shields.io/badge/Redis-7.2-DC382D?style=flat&logo=redis&logoColor=white) (online store) + ![MinIO](https://img.shields.io/badge/MinIO-S3-C72C48?style=flat&logo=minio&logoColor=white) (offline lakehouse)
+- Data quality and drift: ![Evidently AI](https://img.shields.io/badge/Evidently%20AI-0.4.0-6366F1?style=flat)
+- ML and serving: ![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-1.4.1-F7931E?style=flat&logo=scikitlearn&logoColor=white) + ![FastAPI](https://img.shields.io/badge/FastAPI-0.110.0-009688?style=flat&logo=fastapi&logoColor=white)
+- Observability: ![Streamlit](https://img.shields.io/badge/Streamlit-1.32-FF4B4B?style=flat&logo=streamlit&logoColor=white) + ![Prometheus](https://img.shields.io/badge/Prometheus-2.50.0-E6522C?style=flat&logo=prometheus&logoColor=white)
+- Containerization: ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)
 
----
+## Feature store schema and feature matrix
 
-## Feature Store Schema & Feature Matrix
+Feature definitions are divided into streaming velocity, historical batch, and on-demand derivations:
 
-The platform models feature definitions across streaming velocity, historical batch, and on-demand transformation layers:
-
-| Feature View / Group | Source Engine / Store | Feature Name | Data Type | Transformation Logic & Description | Target Consumer |
+| Feature group | Source engine and store | Feature name | Data type | Transformation logic | Target consumer |
 | :--- | :--- | :--- | :---: | :--- | :--- |
-| `card_stream_features` | **Direct Python / PyFlink** $\rightarrow$ Redis Online Store | `trans_count_1m`<br>`trans_count_5m`<br>`trans_count_1h`<br>`total_amount_1h`<br>`avg_amount_1h`<br>`avg_amount_24h`<br>`stddev_amount_24h`<br>`max_amount_24h`<br>`c2_count_sum_1h` | `Int64`<br>`Int64`<br>`Int64`<br>`Float64`<br>`Float64`<br>`Float64`<br>`Float64`<br>`Float64`<br>`Float64` | Real-time sliding window aggregations over live transactions to track high-frequency velocity, spending bursts, and recent volatility | Redis Key-Value Store & FastAPI Real-Time Serving |
-| `card_batch_features` | **DuckDB** $\rightarrow$ MinIO Lakehouse (Feast) | `trans_count_7d`<br>`trans_count_30d`<br>`avg_amount_30d`<br>`max_amount_30d`<br>`distinct_addr_7d`<br>`days_since_last_trans` | `Int64`<br>`Int64`<br>`Float64`<br>`Float64`<br>`Int64`<br>`Float64` | Medium-to-long term behavioral profiles computed over historical transaction lakehouse partitions | Offline Model Training Joins & Redis Online Materialization |
-| `derived_features` | **Native Python** (`derive_transaction_features`) | `amount_ratio_30d`<br>`is_amount_gt_30d_max` | `Float64`<br>`Float64` | Dynamically derived at request time and training time:<br>• `amount / (avg_amount_30d + 1.0)`<br>• `1.0 if amount > max_amount_30d else 0.0` | FastAPI Serving REST API & Training Pipeline |
+| `card_stream_features` | Direct Python / PyFlink to Redis | `trans_count_1m`<br>`trans_count_5m`<br>`trans_count_1h`<br>`total_amount_1h`<br>`avg_amount_1h`<br>`avg_amount_24h`<br>`stddev_amount_24h`<br>`max_amount_24h`<br>`c2_count_sum_1h` | `Int64`<br>`Int64`<br>`Int64`<br>`Float64`<br>`Float64`<br>`Float64`<br>`Float64`<br>`Float64`<br>`Float64` | Sliding window aggregations over live transactions to track velocity and recent spending amounts | Redis store and FastAPI serving |
+| `card_batch_features` | DuckDB to MinIO Lakehouse (Feast) | `trans_count_7d`<br>`trans_count_30d`<br>`avg_amount_30d`<br>`max_amount_30d`<br>`distinct_addr_7d`<br>`days_since_last_trans` | `Int64`<br>`Int64`<br>`Float64`<br>`Float64`<br>`Int64`<br>`Float64` | Historical profiles calculated over transaction lakehouse partitions | Offline training joins and Redis online materialization |
+| `derived_features` | Python (`derive_transaction_features`) | `amount_ratio_30d`<br>`is_amount_gt_30d_max` | `Float64`<br>`Float64` | Calculated at request and training time:<br>• `amount / (avg_amount_30d + 1.0)`<br>• `1.0 if amount > max_amount_30d else 0.0` | FastAPI serving and training pipeline |
 
 > [!NOTE]
-> **Unified 17-Feature Serving Parity:** The Model Ensemble evaluates on 17 features: 8 real-time stream velocity features fetched directly from Redis (`trans_count_1m`, `trans_count_5m`, `trans_count_1h`, `total_amount_1h`, `avg_amount_1h`, `avg_amount_24h`, `stddev_amount_24h`, `max_amount_24h`) + 6 batch historical features synced via Feast (`trans_count_7d`, `trans_count_30d`, `avg_amount_30d`, `max_amount_30d`, `distinct_addr_7d`, `days_since_last_trans`) + `TransactionAmt` + 2 on-demand derived features (`amount_ratio_30d`, `is_amount_gt_30d_max`).
+> The model ensemble evaluates 17 features: 8 stream velocity features from Redis (`trans_count_1m`, `trans_count_5m`, `trans_count_1h`, `total_amount_1h`, `avg_amount_1h`, `avg_amount_24h`, `stddev_amount_24h`, `max_amount_24h`), 6 batch features from Feast (`trans_count_7d`, `trans_count_30d`, `avg_amount_30d`, `max_amount_30d`, `distinct_addr_7d`, `days_since_last_trans`), the incoming `TransactionAmt`, and 2 on-demand derived features (`amount_ratio_30d`, `is_amount_gt_30d_max`).
 
-
----
-
-## Data Quality, Governance & Drift Architecture
+## Data quality, governance, and drift
 
 ```mermaid
 flowchart LR
@@ -135,33 +126,27 @@ flowchart LR
     end
 ```
 
-### 1. Vectorized Data Quality Gate (`src/quality/data_assert.py`)
-* Enforces non-null primary entity keys (`card_id`), positive bounds on transaction amounts (`amount > 0`), non-negative velocity counts, and finite numeric ranges via single-pass vectorized operations.
-* Automatically quarantines violating records to `data/lakehouse/dlq/batch_errors.parquet` without halting pipeline execution.
+### Vectorized data quality gate (`src/quality/data_assert.py`)
+- Validates non-null entity keys (`card_id`), positive transaction amounts, non-negative counts, and finite numeric values in a single vectorized pass.
+- Writes invalid records to `data/lakehouse/dlq/batch_errors.parquet` while the main batch pipeline continues running.
 
-### 2. Dead Letter Queue Quarantine (`data/lakehouse/dlq/`)
-* Streaming records with invalid JSON formatting, negative amounts, or missing entity keys are side-outputted to `stream_errors.parquet` without blocking the streaming ingestion pipeline.
+### Dead letter queue quarantine (`data/lakehouse/dlq/`)
+- Streaming records with invalid JSON, negative amounts, or missing card IDs write to `stream_errors.parquet` without interrupting stream processing.
 
-### 3. Drift-Driven Continuous Training (`src/quality/feature_monitoring.py`)
-* Computes distribution divergence tests comparing production feature values against baseline reference data.
-* Generates an interactive audit report (`dashboards/feature_drift_report.html`) and triggers automated retraining when drift is flagged.
+### Drift-driven continuous training (`src/quality/feature_monitoring.py`)
+- Runs distribution divergence tests comparing production feature values against baseline data.
+- Outputs an audit report to `dashboards/feature_drift_report.html` and flags Prefect to trigger retraining when drift exceeds threshold.
 
-### 4. Fail-Closed Infrastructure Outage Guard (`src/api/main.py`)
-* If the Redis feature store is offline or unreachable during live inference (`check_redis_health == False`), the API refuses to guess blindly.
-* It triggers an instant **Fail-Closed Policy**: flags `ALERT: INFRA_OUTAGE_MANUAL_REVIEW` with `is_fraud=1` and `fraud_score=1.0`, safeguarding banking transactions against bypass attacks during cache degradation.
+### Fail-closed outage guard (`src/api/main.py`)
+- If Redis is unreachable during live inference (`check_redis_health == False`), the API flags `ALERT: INFRA_OUTAGE_MANUAL_REVIEW` with `is_fraud=1` and `fraud_score=1.0`. Suspicious or unverified transactions are queued for manual review.
 
-### 5. Crash-Resilient Sliding Window Hydration (`src/streaming/flink_feature_job.py`)
-* Features sliding-window event persistence using Redis Sorted Sets (`card:{card_id}:events_window`) with a 24-hour TTL.
-* Upon engine restarts or container redeployments, historical events are automatically rehydrated into in-memory deques to prevent velocity data loss.
+### Sliding window hydration (`src/streaming/flink_feature_job.py`)
+- The stream processor records event timestamps into Redis sorted sets (`card:{card_id}:events_window`) with a 24-hour TTL.
+- On container or process restart, the stream processor reads historical events back from Redis into in-memory deques to restore window state.
 
----
+## Inference API contracts (`/predict`)
 
-
-## Inference REST API Data Contract (`/predict`)
-
-The serving layer exposes a low-latency endpoint with predictable JSON payload contracts:
-
-### Request Contract
+### Request contract
 ```json
 {
   "card_id": "11556",
@@ -169,7 +154,7 @@ The serving layer exposes a low-latency endpoint with predictable JSON payload c
 }
 ```
 
-### Standard Response Contract (< 50ms P95 SLA)
+### Standard response contract (< 50ms P95 SLA)
 ```json
 {
   "card_id": "11556",
@@ -202,7 +187,7 @@ The serving layer exposes a low-latency endpoint with predictable JSON payload c
 }
 ```
 
-### Fail-Closed Emergency Response Contract (Redis Unreachable)
+### Fail-closed response contract (Redis unreachable)
 ```json
 {
   "card_id": "11556",
@@ -217,62 +202,34 @@ The serving layer exposes a low-latency endpoint with predictable JSON payload c
 }
 ```
 
+## Pipeline workflow
 
----
+### Feature ingestion
+- Stream processing: Consumes transactions from Redpanda or Kafka (`raw_transactions`). Calculates sliding window counts (1m, 5m, 1h) and amounts (24h average, standard deviation, and maximum) and writes them to Redis.
+- Window recovery: Window events persist to Redis sorted sets (`card:{card_id}:events_window`) with a 24-hour TTL, allowing in-memory deques to rebuild state on process restarts.
+- Dead letter queue: Malformed JSON, negative transaction amounts, or missing entity keys route to `data/lakehouse/dlq/stream_errors.parquet`.
+- Batch lakehouse: DuckDB computes 7-day and 30-day windowed metrics (`trans_count_7d`, `trans_count_30d`, `avg_amount_30d`, `max_amount_30d`, `distinct_addr_7d`, `days_since_last_trans`) from historical logs and writes partitioned Parquet files to MinIO.
 
-## Pipeline Workflow
+### Feature store and dataset preparation
+- Point-in-time training preparation (`src/ml/prepare_dataset.py`): Uses DuckDB window functions (`RANGE BETWEEN ... PRECEDING AND CURRENT ROW`) partitioned by `card_id` and sorted by `TransactionDT`. Reconstructs historical rolling windows (1m to 30d) without lookahead leakage.
+- Offline joins: Feast joins historical batch features with labels for model training and offline evaluation.
+- Online materialization: Copies batch features from MinIO Parquet into Redis using `store.materialize()`.
+- Derived features: Calculates `amount_ratio_30d` and `is_amount_gt_30d_max` in Python via `derive_transaction_features()` during both training and live serving.
 
-### 1. Dual-Path Feature Ingestion Engine
-* **Real-Time Stream Processing (`PyFlink` / `DirectStreamProcessor`):** Consumes live transaction streams from Redpanda/Kafka (`raw_transactions`). Calculates sliding window metrics (1m, 5m, 1h velocity counts, 24h average/stddev transaction amounts) and pushes stream features directly into the Redis online feature store (`card_stream_features`).
-* **Crash-Resilient Event Hydration:** Sliding window events are backed by Redis Sorted Sets (`card:{card_id}:events_window`) with 24h TTL, allowing in-memory deques to rehydrate historical state upon process restarts.
-* **DLQ Quarantine Side Output:** Malformed JSON records, negative transaction amounts, or missing entity keys are automatically routed to a Dead Letter Queue (DLQ) side output stream and quarantined into partitioned Parquet Lakehouse (`data/lakehouse/dlq/stream_errors.parquet`).
-* **Historical Batch Lakehouse (`DuckDB`):** Executes high-performance analytical queries over historical transaction logs, computing 7-day and 30-day windowed metrics (`trans_count_7d`, `trans_count_30d`, `avg_amount_30d`, `max_amount_30d`, `distinct_addr_7d`, `days_since_last_trans`). Exports partitioned Parquet files to the MinIO S3 Lakehouse (`feature-store-offline`).
+### Continuous training and model ensemble
+- Dataset refresh: Step 4 of the Prefect pipeline calls `prepare_training_dataset()` prior to model training.
+- Ensemble model: Blends predictions from XGBoost and LightGBM classifiers to maximize Precision-Recall AUC and ROC-AUC.
+- Explainability: Generates SHAP value rankings and summary plots (`dashboards/shap_summary_beeswarm.png`).
+- Retraining triggers: Prefect executes retraining on a weekly schedule or when Evidently AI flags feature drift.
 
-### 2. Feast Feature Store & Zero-Leakage Dataset Builder
-* **Zero Lookahead Leakage Training Prep (`src/ml/prepare_dataset.py`):** Uses DuckDB Temporal Window Functions (`RANGE BETWEEN ... PRECEDING AND CURRENT ROW`) partitioned by `card_id` and ordered by `TransactionDT`. Accurately reconstructs historical rolling windows (1m to 30d) without future data leakage, achieving 100% feature parity with production serving.
-* **Offline Point-in-Time Joins:** Feast joins historical batch features with target labels for model experimentation.
-* **Online Materialization:** Synchronizes batch features from MinIO S3 Parquet into Redis online store using `store.materialize()`.
-* **Unified Derived Features:** Computes dynamic real-time features at request and training time (`amount_ratio_30d`, `is_amount_gt_30d_max`) via `derive_transaction_features()`, guaranteeing zero train-serve skew.
+### Model serving and observability
+- FastAPI serving (`src/api/main.py`): Fetches stream features from Redis, retrieves batch features via Feast, computes derived features, and scores transactions in under 50ms at P95.
+- Outage protection: Triggers `ALERT: INFRA_OUTAGE_MANUAL_REVIEW` if Redis drops.
+- Prefect orchestration (`src/orchestration/execute.py`): Coordinates the four pipeline stages: batch aggregation, Feast materialization, drift checks, and model retraining.
+- Streamlit dashboard (`dashboards/app.py`): Displays transactions, fraud alerts, model metrics, SHAP charts, and drift status with automatic fallback to local pipeline evaluation if FastAPI is offline.
+- Prometheus: Scrapes Redis memory, operation counts, and exporter metrics.
 
-### 3. Data Quality Assertions & Drift Monitoring
-* **Vectorized Data Quality Gate:** Enforces structural integrity constraints before committing feature partitions to the Lakehouse, quarantining invalid records to DLQ Parquet.
-* **Evidently AI Feature Drift Monitoring:** Compares distribution stats of current inference features against baseline reference data and generates an interactive HTML report (`dashboards/feature_drift_report.html`).
-
-### 4. Continuous Training (CT) & Model Ensemble
-* **Automated Data Refresh:** Step 4 of the Prefect 3 pipeline refreshes the training dataset (`prepare_training_dataset()`) before retraining.
-* **Model Ensemble Blending:** Trains and evaluates an ensemble combining **XGBoost** and **LightGBM** classifiers. Blends prediction probabilities to maximize Precision-Recall AUC (PR-AUC) and ROC-AUC.
-* **SHAP Explainability:** Calculates SHAP values to output global feature importance rankings and beeswarm distribution plots (`dashboards/shap_summary_beeswarm.png`).
-* **Event-Driven Retraining:** Automatically triggers model retraining if Evidently AI flags significant dataset drift or upon scheduled cron execution.
-
-### 5. Low-Latency REST API Serving (< 50ms P95 SLA)
-* **FastAPI Server (`src/api/main.py`):** Exposes `/predict` and `/health` endpoints. On transaction request, fetches real-time velocity features directly from Redis (< 1ms), pulls batch features via Feast, evaluates on-demand derived features, runs model ensemble inference, and returns decision metrics under **50 milliseconds (P95)**.
-* **Fail-Closed High-Availability Guard:** In case of Redis outage, automatically triggers `ALERT: INFRA_OUTAGE_MANUAL_REVIEW` to protect financial assets.
-
-### 6. Orchestration & Observability
-* **Prefect 3 Flow (`execute.py`):** Coordinates end-to-end pipeline: Batch execution → Feast materialization → Evidently drift analysis → Hybrid CT retraining decision.
-* **Dashboards:**
-  * **Streamlit App (`dashboards/app.py`):** Dual-mode live serving (REST API first, local pipeline fallback) displaying live transactions, fraud alerts, model performance metrics, SHAP charts, and drift status.
-  * **Prometheus Telemetry:** Monitors Redis memory footprint, request rate, and exporter metrics.
-
----
-
-## Key Engineering Highlights
-
-* **Dual-Path Feature Store Architecture:** Seamlessly unifies low-latency real-time streaming features (PyFlink / Direct processing) and scalable historical batch features (DuckDB + Feast FileSource).
-* **17-Feature Serving Parity:** Identical feature vector representation across offline training (DuckDB temporal sliding windows) and online inference (Redis velocity cache + Feast store).
-* **Fail-Closed High-Availability Guard:** Protects transactional banking flows against unmonitored approval during Redis cache downtime, returning instant `ALERT: INFRA_OUTAGE_MANUAL_REVIEW`.
-* **Zero Lookahead Data Leakage:** DuckDB temporal windowing aligns offline training distributions with real-time streaming velocity metrics without forward-looking bias.
-* **Crash-Resilient State Hydration:** Redis Sorted Sets (ZSET) persist sliding window timestamps, ensuring velocity states survive restarts.
-* **Sub-50ms End-to-End Inference SLA:** Direct Redis online feature caching (< 1ms) and warm-loaded model artifacts enable ultra-low-latency REST API prediction responses.
-* **Strict DLQ Quarantine Policy:** Non-blocking streaming pipeline with dedicated Dead Letter Queue (DLQ) side outputs to isolate corrupt payloads without halting ingestion.
-* **Vectorized DQ Assertions & Governance:** Integrated data validation layer preventing schema drift or invalid values from corrupting downstream models.
-* **Automated Hybrid Continuous Training (CT):** Prefect 3 flow dynamically evaluates Evidently AI drift scores to automate retraining decisions, preventing model degradation.
-* **Model Explainability & Transparency:** Integrates SHAP summary plots and feature contribution weights directly into prediction telemetry and analytics dashboards.
-
-
----
-
-## Project Structure
+## Project structure
 
 ```
 ml-feature-store-platform/
@@ -344,110 +301,102 @@ ml-feature-store-platform/
 └── .env.example                       # Environment variables template
 ```
 
----
+## How to run
 
-## How to Run
-
-### 1. Clone and Configure Environment
+### 1. Clone and configure environment
 
 ```bash
 git clone <your-repo-url>
 cd ml-feature-store-platform
 cp .env.example .env
-# Edit .env to adjust port configurations if needed
 ```
 
-### 2. Launch Infrastructure Services (Docker)
+### 2. Launch infrastructure services
 
-Ensure Docker Desktop is running, then boot up the core services (Redpanda, Redis, MinIO, Redis Exporter, Prometheus):
+Start the core services (Redpanda, Redis, MinIO, Redis Exporter, Prometheus):
 
 ```bash
-# Launch Core Infrastructure Stack
+# Core services
 docker compose up -d
 
-# (Optional) Launch with Apache Flink Stream Cluster:
+# Optional Flink cluster for distributed stream processing
 docker compose --profile flink up -d
 ```
 
-Verify service status:
-* **Redpanda Console:** `http://localhost:8080`
-* **MinIO Console:** `http://localhost:9001` (User: `minioadmin`, Password: `minioadminpassword`)
-* **Prometheus:** `http://localhost:9090`
-* **Redis Exporter:** `http://localhost:9121`
-* **Flink Web Dashboard:** `http://localhost:8081` *(when launched with `--profile flink`)*
+Service endpoints:
+- Redpanda console: `http://localhost:8080`
+- MinIO console: `http://localhost:9001` (User: `minioadmin`, Password: `minioadminpassword`)
+- Prometheus: `http://localhost:9090`
+- Redis exporter: `http://localhost:9121`
+- Flink web dashboard: `http://localhost:8081` (with `--profile flink`)
 
-### 3. Setup Python Virtual Environment
+### 3. Set up Python virtual environment
 
 ```bash
-# Create and activate Python virtual environment
 python3 -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-
-# Install required dependencies
 pip install -r requirements.txt
 ```
 
-### 4. Run Test Suite Verification
+### 4. Run test suite
 
-Run the full pytest suite (20 test cases across 7 modules covering fail-closed logic, quality gate assertions, stream hydration, and serving latency benchmarks):
+Run the test suite across the 7 modules:
 
 ```bash
 PYTHONPATH=. pytest -v
 ```
 
-### 5. Execute Pipeline Orchestration (Prefect Flow)
+### 5. Run pipeline orchestration
 
-Execute the 4-step Prefect orchestration pipeline locally to populate batch feature stores, perform data quality assertions, materialize online features into Redis, run drift analysis, refresh the training dataset, and train the initial Model Ensemble:
+Run the 4-step Prefect orchestration pipeline to generate batch features, validate data quality, materialize features into Redis, run drift analysis, and train the model ensemble:
 
 ```bash
 PYTHONPATH=. python src/orchestration/execute.py
 ```
 
-*To run as a scheduled daemon with Prefect deployment:*
+To run as a scheduled daemon:
 ```bash
 PYTHONPATH=. python src/orchestration/execute.py --serve --cron "0 0 * * 0"
 ```
 
-### 6. Start Real-Time Ingestion Producer & Stream Job
+### 6. Start stream producer and processing job
 
-Launch the transaction event producer to simulate live transaction traffic (run in separate terminal sessions):
+Run the event producer and processor in separate terminal sessions:
 
 ```bash
-# Terminal 1: Start High-Frequency Transaction Producer
+# Terminal 1: Event producer
 PYTHONPATH=. python src/producer/producer.py
 
-# Terminal 2: Start Real-Time Stream Processor (Standalone Direct Python - Default)
+# Terminal 2: Stream processor (standalone direct engine)
 PYTHONPATH=. python src/streaming/flink_feature_job.py --engine direct
 
-# Alternatively, run via Distributed PyFlink (requires Flink Docker profile):
+# Or with distributed PyFlink (requires Flink Docker profile)
 PYTHONPATH=. python src/streaming/flink_feature_job.py --engine flink
 ```
 
+### 7. Launch model serving API
 
-
-### 7. Launch Model Serving REST API (< 50ms P95 SLA)
-
-Start the FastAPI low-latency inference server:
+Start the FastAPI inference server:
 
 ```bash
 PYTHONPATH=. python src/api/main.py
 ```
 
-Access API Swagger Interactive Documentation:
-* Open **`http://localhost:8000/docs`** to test `/predict` and `/health` endpoints interactively.
+Interactive API documentation is available at `http://localhost:8000/docs`.
 
-*Sample `/predict` cURL Request:*
+Sample `/predict` request:
 ```bash
 curl -X POST "http://localhost:8000/predict" \
      -H "Content-Type: application/json" \
      -d '{"card_id": "11556", "current_amount": 750.0}'
 ```
 
-### 8. Launch Interactive Streamlit BI Dashboard
+### 8. Launch Streamlit dashboard
 
-Launch the Streamlit dashboard for real-time fraud monitoring, SHAP charts, and drift reports:
+Start the dashboard for transaction monitoring, SHAP charts, and drift reports:
 
 ```bash
 streamlit run dashboards/app.py
 ```
-Open **`http://localhost:8501`** in your browser.
+
+Open `http://localhost:8501` in your browser.
