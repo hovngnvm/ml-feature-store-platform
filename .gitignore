@@ -1,44 +1,58 @@
-# Python
+# Environment
+.env
+.env.*
+.env.local
+.env.*.local
+!.env.example
+
+# Python & Virtual Environments
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
-env/
+.venv/
 venv/
+env/
 ENV/
-.venv
 
-# Feast
-feature_repository/data/
-*.db
-
-# DuckDB / Parquet
-*.duckdb
-*.parquet
-
-# Data & Environment
-data/*.csv
-data/*.parquet
-!data/.gitkeep
-.env
-.env.local
+# Testing, Cache & Logs
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+.cache/
+*.log
 
 # IDE & OS
 .vscode/
 .idea/
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
 
-# Pytest / Logs
-.pytest_cache/
-*.log
+# Docs & Knowledge Graph
+docs/*
+!docs/images/
+.diagram-design
+graphify-out/
+AGENTS.md
 
-docs/
-
-# ML & Dashboard Artifacts
+# Project-Specific
+feature_repository/data/
+data/offline_feature_store/
+data/*.csv
+data/*.parquet
+!data/.gitkeep
+*.db
+*.duckdb
+*.parquet
 models/*.joblib
 models/*.json
 models/*.png
 dashboards/*.html
 dashboards/*.png
-data/offline_feature_store/
