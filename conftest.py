@@ -10,7 +10,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 @pytest.fixture
 def mock_redis():
-    """Provides a mocked Redis client instance."""
+    """Mock Redis client for tests."""
     client = MagicMock()
     client.ping.return_value = True
     return client
@@ -18,7 +18,7 @@ def mock_redis():
 
 @pytest.fixture
 def mock_minio():
-    """Provides a mocked MinIO client instance."""
+    """Mock MinIO client for tests."""
     client = MagicMock()
     client.bucket_exists.return_value = True
     return client

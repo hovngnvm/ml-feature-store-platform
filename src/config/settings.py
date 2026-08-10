@@ -1,9 +1,8 @@
 """
-System Settings & Centralized Configuration Module.
+Project settings and configuration.
 
-Provides single-source-of-truth for project paths, environment variables,
-and infrastructure connection parameters across all data pipelines.
-Uses Pydantic Settings with Pathlib Project Root Resolution and @lru_cache Singleton.
+Loads paths, environment variables, and service connection settings from `.env`
+and caches a single settings instance for the pipelines.
 """
 
 from functools import lru_cache
@@ -15,16 +14,16 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
 
 
 class SystemSettings(BaseSettings):
-    """Centralized Settings Instance container."""
+    """Application settings loaded from environment variables and `.env`."""
 
-    # Base System Paths
+    # Base paths
     project_dir: str = str(PROJECT_DIR)
     data_dir: str = str(PROJECT_DIR / "data")
     model_dir: str = str(PROJECT_DIR / "models")
     feature_repo_dir: str = str(PROJECT_DIR / "feature_repository")
     dashboard_dir: str = str(PROJECT_DIR / "dashboards")
 
-    # Lakehouse & Data Artifact Paths
+    # Data and lakehouse paths
     lakehouse_base_dir: str = str(PROJECT_DIR / "data" / "lakehouse" / "batch_features")
     dlq_dir: str = str(PROJECT_DIR / "data" / "lakehouse" / "dlq")
     raw_csv_path: str = Field(default=str(PROJECT_DIR / "data" / "train_transaction.csv"), alias="DATASET_PATH")
@@ -33,11 +32,11 @@ class SystemSettings(BaseSettings):
     raw_events_parquet_path: str = str(PROJECT_DIR / "data" / "raw_events_stream.parquet")
     stream_dlq_parquet_path: str = str(PROJECT_DIR / "data" / "lakehouse" / "dlq" / "stream_errors.parquet")
 
-    # Machine Learning Artifact Paths
+    # Model and report paths
     model_artifact_path: str = str(PROJECT_DIR / "models" / "ensemble_fraud_model.joblib")
     report_json_path: str = str(PROJECT_DIR / "models" / "evaluation_report.json")
 
-    # Infrastructure Service Configurations
+    # Service connection settings
     redis_host: str = Field(default="localhost", alias="REDIS_HOST")
     redis_port: int = Field(default=6379, alias="REDIS_PORT")
 
@@ -52,13 +51,13 @@ class SystemSettings(BaseSettings):
     minio_bucket: str = Field(default="feature-store-offline", alias="MINIO_BUCKET")
     minio_secure: bool = Field(default=False, alias="MINIO_SECURE")
 
-    # Application Ports & Service Endpoints
+    # App ports and logging
     api_host: str = Field(default="0.0.0.0", alias="FASTAPI_HOST")
     api_port: int = Field(default=8000, alias="FASTAPI_PORT")
     streamlit_port: int = Field(default=8501, alias="STREAMLIT_PORT")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
-    # Fraud Decision & Cost Matrix Parameters
+    # Fraud decision and cost settings
     default_fp_cost: float = Field(default=2.0, alias="DEFAULT_FP_COST")
     default_decision_threshold: float = Field(default=0.5, alias="DEFAULT_DECISION_THRESHOLD")
 
@@ -87,7 +86,7 @@ class SystemSettings(BaseSettings):
 
 @lru_cache()
 def get_settings() -> SystemSettings:
-    """Returns singleton SystemSettings instance cached in memory."""
+    """Return the cached SystemSettings instance."""
     return SystemSettings()
 
 

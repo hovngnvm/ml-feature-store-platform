@@ -1,7 +1,4 @@
-"""Centralized Logging Utility Module.
-
-Provides standard logger factory function for consistent ISO 8601 log formatting.
-"""
+"""Logging setup with ISO 8601 timestamps."""
 
 import sys
 import logging
@@ -14,7 +11,7 @@ def get_logger(
     name: str = __name__,
     level: int | str = logging.INFO,
 ) -> logging.Logger:
-    """Returns a configured Python logger instance with standard stream handler."""
+    """Return a logger configured to write ISO-formatted logs to stdout."""
     logger = logging.getLogger(name)
     if isinstance(level, str):
         level = getattr(logging, level.upper(), logging.INFO)
