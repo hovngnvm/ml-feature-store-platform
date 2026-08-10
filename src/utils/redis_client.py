@@ -1,4 +1,4 @@
-"""Centralized Redis Connection Pool & Client Utility Module."""
+"""Shared Redis connection pool and key helpers."""
 
 import redis
 from src.config import settings
@@ -10,7 +10,7 @@ _redis_pool: redis.ConnectionPool | None = None
 
 
 def get_redis_client() -> redis.Redis:
-    """Returns a thread-safe Redis client instance backed by a shared connection pool."""
+    """Return a Redis client backed by the shared connection pool."""
     global _redis_pool
     if _redis_pool is None:
         _redis_pool = redis.ConnectionPool(
@@ -26,7 +26,7 @@ def get_redis_client() -> redis.Redis:
 
 
 def check_redis_health(client: redis.Redis | None = None) -> bool:
-    """Probes Redis connection health."""
+    """Check whether Redis responds to ping."""
     try:
         r = client or get_redis_client()
         return bool(r.ping())
@@ -36,10 +36,10 @@ def check_redis_health(client: redis.Redis | None = None) -> bool:
 
 
 def format_card_stream_key(card_id: str | int) -> str:
-    """Returns canonical Redis key for real-time stream features of a card."""
+    """Return the Redis hash key for a card's stream features."""
     return f"card:{card_id}:stream_features"
 
 
 def format_card_window_key(card_id: str | int) -> str:
-    """Returns canonical Redis Sorted Set key for sliding window event persistence."""
+    """Return the Redis sorted set key for a card's sliding window events."""
     return f"card:{card_id}:events_window"

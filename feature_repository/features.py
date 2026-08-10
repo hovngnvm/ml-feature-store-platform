@@ -5,7 +5,7 @@ from feature_repository.entities import card_entity
 
 BATCH_FEATURE_TTL_DAYS = 365
 
-# Batch Feature Store Source & View (Historical 7d/30d/All-time Features)
+# Batch feature source and view (7d, 30d, and all-time history)
 batch_file_source = FileSource(
     name="batch_features_source",
     path="../data/batch_features.parquet",

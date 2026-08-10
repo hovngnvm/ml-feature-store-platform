@@ -1,4 +1,4 @@
-"""Centralized MinIO S3 Client Utility Module."""
+"""MinIO client and upload helpers."""
 
 from pathlib import Path
 from minio import Minio
@@ -11,7 +11,7 @@ _minio_client: Minio | None = None
 
 
 def get_minio_client() -> Minio:
-    """Returns a configured MinIO client instance."""
+    """Return the shared MinIO client."""
     global _minio_client
     if _minio_client is None:
         _minio_client = Minio(
@@ -25,7 +25,7 @@ def get_minio_client() -> Minio:
 
 def ensure_bucket_exists(client: Minio, bucket_name: str) -> None:
 
-    """Idempotently ensures the target S3 bucket exists."""
+    """Create the bucket if it does not exist."""
     if not client.bucket_exists(bucket_name):
         client.make_bucket(bucket_name)
         logger.info(f"Created MinIO bucket: {bucket_name}")
@@ -36,7 +36,7 @@ def upload_file_to_minio(
     object_name: str,
     bucket_name: str = settings.minio_bucket,
 ) -> bool:
-    """Uploads a local file to MinIO S3 storage."""
+    """Upload a local file to MinIO."""
     path = Path(local_path)
     if not path.is_file():
         logger.error(f"Local file does not exist for upload: '{path}'")
