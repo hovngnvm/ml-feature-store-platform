@@ -1,7 +1,8 @@
-"""Data Quality Assertion Engine (Vectorized Pandas).
+"""
+Batch feature data quality checks.
 
-Validates DataFrame structure, value bounds, and non-null constraints before committing to Lakehouse.
-Quarantines invalid rows into Batch DLQ Parquet files.
+Validates required columns, non-null card IDs, and value bounds before writing
+to the lakehouse, and writes invalid rows to a DLQ Parquet file.
 """
 
 from pathlib import Path
@@ -23,7 +24,7 @@ def validate_batch_dataframe(
     df: pd.DataFrame,
     dlq_path: Path | str | None = None,
 ) -> tuple[bool, pd.DataFrame, pd.DataFrame | None]:
-    """Validates batch feature DataFrame using vectorized pandas assertions and splits valid vs quarantined records."""
+    """Validate batch feature rows and write any invalid rows to a DLQ Parquet file."""
     if df.empty:
         logger.error("[DQ Gate] DataFrame is EMPTY! Data Quality assertion failed.")
         return False, df, None

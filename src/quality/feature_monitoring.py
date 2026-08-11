@@ -1,7 +1,7 @@
-"""Evidently AI Feature Data Drift Monitoring Engine.
+"""
+Feature drift checks using Evidently.
 
-Compares statistical distribution of current inference/batch features against historical baseline,
-detecting drift and exporting interactive HTML reports.
+Compares current batch features against the reference baseline and writes an HTML report.
 """
 
 from pathlib import Path
@@ -23,7 +23,7 @@ def generate_feature_drift_report(
     current_df: pd.DataFrame,
     report_html_path: str | Path = DEFAULT_REPORT_PATH,
 ) -> dict[str, Any]:
-    """Generates Data Drift Monitoring Report comparing historical baseline with recent batch features."""
+    """Compare reference and current feature DataFrames and save an Evidently drift report."""
     if reference_df is None or reference_df.empty or current_df is None or current_df.empty:
         logger.warning("[Evidently AI] Reference or Current DataFrame is empty. Skipping drift report generation.")
         return {"status": "SKIPPED", "reason": "Empty input DataFrames"}

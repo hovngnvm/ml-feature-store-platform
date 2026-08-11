@@ -1,7 +1,4 @@
-"""Offline Training Dataset Builder.
-
-Assembles unified ML Training Dataset by joining historical batch features with raw labels (is_fraud).
-"""
+"""Build the offline ML training dataset from raw transactions."""
 
 from pathlib import Path
 import pandas as pd
@@ -40,7 +37,7 @@ def prepare_training_dataset(
     output_path: str | Path = settings.ml_dataset_path,
     sample_size: int = 50000,
 ) -> pd.DataFrame:
-    """Prepares ML dataset using DuckDB Temporal Window Functions to prevent Lookahead Leakage."""
+    """Build the training dataset using DuckDB window functions to avoid lookahead leakage."""
     import duckdb
 
     path_csv = Path(csv_path)
@@ -51,7 +48,7 @@ def prepare_training_dataset(
     csv_path_str = path_csv.as_posix()
     con = duckdb.connect(database=":memory:")
 
-    # Step 1: Filter raw sample
+    # Step 1: Load a sample of raw transactions
     con.execute(f"""
         CREATE TEMP TABLE raw_sample AS
         SELECT
@@ -67,7 +64,7 @@ def prepare_training_dataset(
         LIMIT {sample_size};
     """)
 
-    # Step 2: Calculate strictly historical rolling windows (zero lookahead leakage)
+    # Step 2: Compute historical rolling windows up to each transaction
     df_joined = con.execute("""
         SELECT
             TransactionID,
