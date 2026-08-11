@@ -1,9 +1,9 @@
 """
-PyFlink Real-Time Stream Feature Processing Engine & Dual-Path Sink.
+Real-time stream feature processor and dual-path sink.
 
-Consumes transaction stream, computes sliding window aggregations (1m, 5m, 1h, 24h),
-pushes online features to Redis (< 5ms SLA), archives raw stream to Lakehouse Parquet,
-and routes corrupt payloads to DLQ side output.
+Reads transaction events, computes sliding window features (1m, 5m, 1h, 24h),
+writes online features to Redis, archives raw events to Parquet, and sends
+invalid events to the DLQ.
 """
 
 import time
@@ -27,7 +27,7 @@ logger = get_logger(__name__)
 
 
 def register_kafka_source(t_env: Any) -> None:
-    """Registers Kafka Source Table using Flink SQL DDL with 5s Event-Time Watermarking."""
+    """Register the Kafka source table in Flink SQL with a 5-second watermark."""
     kafka_source_ddl = f"""
         CREATE TABLE raw_transactions_kafka (
             transaction_id BIGINT,
@@ -59,10 +59,7 @@ def register_kafka_source(t_env: Any) -> None:
 
 
 def transform_stream(t_env: Any) -> Any:
-    """
-    Applies Data Quality (DQ) Gateways, Business Rule Assertions, 
-    and Schema Normalization using PyFlink Table API.
-    """
+    """Filter invalid events and select normalized columns in PyFlink."""
     from pyflink.table.expressions import col
 
     transactions = t_env.from_path("raw_transactions_kafka")
@@ -95,7 +92,7 @@ def transform_stream(t_env: Any) -> Any:
 
 
 def setup_flink_environment() -> tuple[Any, Any]:
-    """Initializes PyFlink StreamTableEnvironment and loads Kafka SQL connector JAR."""
+    """Set up the PyFlink stream environment and load connector JARs."""
     try:
         from pyflink.datastream import StreamExecutionEnvironment
         from pyflink.table import StreamTableEnvironment, EnvironmentSettings
@@ -127,7 +124,7 @@ def setup_flink_environment() -> tuple[Any, Any]:
 
 
 def register_feature_sink_and_execute(t_env: Any) -> None:
-    """Defines feature sink and submits streaming sliding window aggregation job on Flink."""
+    """Register the Kafka feature sink table and submit the 1-hour hopping window job."""
     sink_topic = f"{settings.kafka_topic}_features_sink"
     sink_ddl = f"""
         CREATE TABLE IF NOT EXISTS card_stream_features_sink (
@@ -167,16 +164,16 @@ def register_feature_sink_and_execute(t_env: Any) -> None:
 
 
 def upload_to_minio(file_path: str | Path, object_name: str) -> bool:
-    """Uploads Parquet archive file to MinIO S3 Cold Path / DLQ Bucket using centralized client."""
+    """Upload a Parquet archive file to MinIO."""
     return upload_file_to_minio(file_path, object_name, bucket_name=settings.minio_bucket)
 
 
 class DualPathRedisFeatureSink:
     """
-    Dual-Path Feature Sink with DLQ Side Output Isolation:
-    1. Hot Path: Computes rolling sliding window features and pushes valid events to Redis Online Store (< 5ms serving).
-    2. Cold Path: Appends raw event stream to Parquet Data Lake & syncs to MinIO S3 for long-term historical retention.
-    3. DLQ Routing: Catches invalid/corrupt events, pushes to Kafka Topic 'raw_transactions_dlq' and isolates into S3 DLQ Parquet.
+    Processes incoming transaction events into three outputs:
+    1. Hot path: computes rolling window features and updates Redis.
+    2. Cold path: buffers raw events for Parquet archival and MinIO upload.
+    3. DLQ: sends invalid events to the DLQ Kafka topic and DLQ Parquet buffer.
     """
     def __init__(self, redis_client=None, dlq_producer=None):
         self.redis_client = redis_client or get_redis_client()
@@ -199,7 +196,7 @@ class DualPathRedisFeatureSink:
         return True
 
     def route_to_dlq(self, event: dict, reason: str):
-        """Pushes invalid event to Kafka DLQ topic & records error buffer."""
+        """Record an invalid event in the DLQ buffer and send it to the DLQ Kafka topic."""
         event_with_err = dict(event)
         event_with_err["error_reason"] = reason
         event_with_err["quarantine_timestamp"] = datetime.now(timezone.utc).isoformat()
@@ -249,7 +246,7 @@ class DualPathRedisFeatureSink:
         card_history = self.windows[card_id]
         cutoff_24h = event_ts - 86400
 
-        # State Hydration from Redis Sorted Sets if process was restarted
+        # Reload recent 24h events from Redis if this worker restarted
         zset_key = format_card_window_key(card_id)
         if not card_history and self.redis_client is not None:
             try:
@@ -263,7 +260,7 @@ class DualPathRedisFeatureSink:
 
         card_history.append((event_ts, amount, c2))
 
-        # Evict records older than 24h (86400s)
+        # Drop events older than 24h (86400s)
         while card_history and card_history[0][0] < cutoff_24h:
             card_history.popleft()
 
@@ -324,7 +321,7 @@ class DualPathRedisFeatureSink:
 
 
     def flush_cold_path_archive(self) -> bool:
-        """Flushes buffered raw events and DLQ to Partitioned Parquet Lakehouse & MinIO S3 Storage."""
+        """Write buffered raw and DLQ events to Parquet and upload them to MinIO."""
         now_dt = datetime.now(timezone.utc)
         success = True
 
@@ -340,7 +337,7 @@ class DualPathRedisFeatureSink:
                 df_new = pd.DataFrame(self.raw_events_buffer)
                 df_new.to_parquet(raw_path, index=False)
 
-                # Also update latest consolidated snapshot if configured
+                # Update the latest snapshot file as well
                 base_raw_path = Path(settings.raw_events_parquet_path)
                 base_raw_path.parent.mkdir(parents=True, exist_ok=True)
                 df_new.to_parquet(base_raw_path, index=False)
@@ -408,7 +405,7 @@ def main() -> None:
         logger.info("Flink Streaming Job submitted successfully.")
         return
 
-    # Direct Python Stream Processor
+    # Direct Python stream loop
     dlq_producer = None
     try:
         dlq_producer = KafkaProducer(

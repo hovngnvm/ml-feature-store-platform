@@ -1,7 +1,8 @@
-"""Batch Feature Analytical Pipeline Engine (DuckDB & Hive Lakehouse).
+"""
+Batch feature pipeline using DuckDB.
 
-Computes 7d and 30d windowed aggregations over historical transactions using DuckDB,
-exports Hive-partitioned Parquet files, and syncs Lakehouse partitions to MinIO S3.
+Computes 7d and 30d card aggregations from historical transactions, writes
+date-partitioned Parquet files, and uploads them to MinIO.
 """
 
 from pathlib import Path
@@ -18,7 +19,7 @@ logger = get_logger(__name__)
 
 
 def run_batch_feature_pipeline(dataset_path: str | Path = settings.raw_csv_path) -> str:
-    """Executes DuckDB Batch Feature Pipeline with Hive Partitioning & DQ Gate Check."""
+    """Run the DuckDB batch feature job, validate rows, and write Parquet output."""
     path_dataset = Path(dataset_path)
     if not path_dataset.is_file():
         logger.error(f"Dataset not found at: {path_dataset}")
@@ -83,7 +84,7 @@ def run_batch_feature_pipeline(dataset_path: str | Path = settings.raw_csv_path)
 
     batch_features_df.to_parquet(partition_file, index=False)
 
-    # Also save single file for Feast default path compatibility
+    # Save a single flat file for Feast's default path
     Path(settings.batch_parquet_path).parent.mkdir(parents=True, exist_ok=True)
     batch_features_df.to_parquet(settings.batch_parquet_path, index=False)
 

@@ -1,8 +1,4 @@
-"""Prefect 3 Pipeline Orchestration & Continuous Training Flow.
-
-Orchestrates 4-step end-to-end pipeline: Batch execution,
-Feast materialization, Evidently drift analysis, and Hybrid CT retraining.
-"""
+"""Prefect 3 pipeline for batch features, Feast sync, drift checks, and retraining."""
 
 from pathlib import Path
 import time
@@ -25,7 +21,7 @@ logger = get_logger(__name__)
 
 @task(name="Batch Lakehouse & DQ Gate Engine", retries=2, retry_delay_seconds=5)
 def task_batch_lakehouse() -> dict:
-    """Step 1: Executes DuckDB Batch Feature Pipeline & Data Quality Gate."""
+    """Step 1: Run the DuckDB batch feature job and data quality checks."""
     logger.info("[STEP 1/4] Running Batch Feature Job & Data Quality Gate")
     partition_file = run_batch_feature_pipeline()
     logger.info(f"Step 1 PASSED: Generated Partitioned Parquet Lakehouse at '{partition_file}'")
@@ -34,7 +30,7 @@ def task_batch_lakehouse() -> dict:
 
 @task(name="Feast Materialization Sync")
 def task_feast_materialize() -> dict:
-    """Step 2: Materializes latest batch features from Parquet into Redis Online Store via Feast SDK."""
+    """Step 2: Materialize batch features from Parquet into Redis via Feast."""
     logger.info("[STEP 2/4] Triggering Feast Materialization into Redis")
     store = FeatureStore(repo_path=settings.feature_repo_dir)
     start_date = datetime(2020, 1, 1, tzinfo=timezone.utc)
@@ -46,13 +42,13 @@ def task_feast_materialize() -> dict:
 
 @task(name="Feature Monitoring & Data Drift (Evidently AI)")
 def task_feature_monitoring() -> dict:
-    """Step 3: Runs Data Drift Detection using Evidently AI and generates HTML Dashboard report."""
+    """Step 3: Run Evidently drift detection and save the HTML report."""
     logger.info("[STEP 3/4] Running Evidently AI Feature Monitoring & Data Drift Analysis")
     try:
         lakehouse_dir = Path(settings.lakehouse_base_dir)
         baseline_path = lakehouse_dir / "baseline" / "reference_baseline.parquet"
 
-        # Load reference baseline dataset
+        # Load the reference baseline dataset
         if baseline_path.exists():
             df_reference = pd.read_parquet(baseline_path)
         elif Path(settings.batch_parquet_path).exists():
@@ -60,7 +56,7 @@ def task_feature_monitoring() -> dict:
         else:
             df_reference = None
 
-        # Find recent current batch feature partitions (sorted by modification time)
+        # Find the most recent batch feature Parquet file
         batch_dir = lakehouse_dir / "batch_features"
         batch_files = sorted(
             [p for p in batch_dir.rglob("*.parquet") if "baseline" not in str(p)],
@@ -83,7 +79,7 @@ def task_feature_monitoring() -> dict:
 
 @task(name="Model Ensemble Training & Evaluation (Hybrid CT)")
 def task_model_training(trigger_reason: str = "SCHEDULED_WEEKLY_CRON") -> dict:
-    """Step 4: Trains or Retrains Model Ensemble (XGBoost + LightGBM Blending)."""
+    """Step 4: Refresh the training dataset and train the ensemble model."""
     logger.info(f"[STEP 4/4] Executing Model Ensemble Training (CT Trigger Reason: '{trigger_reason}')")
     try:
         logger.info("Refreshing ML Training Dataset prior to Model Retraining...")
@@ -101,7 +97,7 @@ def realtime_feature_store_flow(
     force_retrain: bool = False,
     scheduled_run: bool = False
 ) -> dict:
-    """Prefect Flow orchestrating DE Hardening & Hybrid CT (Time-based Cron + Data Drift Event-Driven)."""
+    """Run the batch, Feast, drift check, and conditional retraining flow."""
     logger.info("STARTING PREFECT REALTIME FEATURE STORE & HYBRID CT PIPELINE")
 
     start_time = time.time()
@@ -113,13 +109,13 @@ def realtime_feature_store_flow(
     res_step2 = task_feast_materialize()
     pipeline_report["step2_feast_materialize"] = res_step2["status"]
 
-    # Step 3: Data Drift Feature Monitoring
+    # Step 3: Check for feature drift
     res_step3 = task_feature_monitoring()
     drift_detected = res_step3.get("dataset_drift", False) if isinstance(res_step3, dict) else False
     pipeline_report["step3_evidently_drift_monitoring"] = res_step3.get("status", "SUCCESS") if isinstance(res_step3, dict) else "SUCCESS"
     pipeline_report["dataset_drift_detected"] = drift_detected
 
-    # Continuous Training (CT) decision logic
+    # Retrain if scheduled, forced, or drift was detected
     if scheduled_run or force_retrain or drift_detected:
         trigger_reason = "SCHEDULED_TIME_BASED_CRON" if (scheduled_run or force_retrain) else "EVENT_DRIVEN_DATA_DRIFT_DETECTED"
         logger.info(f"[HYBRID CT DECISION: RETRAIN REQUIRED] Reason: '{trigger_reason}'")
