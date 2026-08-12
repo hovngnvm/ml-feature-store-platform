@@ -1,8 +1,8 @@
-"""Real-Time Fraud Detection Model Serving REST API with Dynamic Threshold Serving.
+"""
+FastAPI service for real-time fraud scoring.
 
-Provides sub-5ms low-latency inference endpoint retrieving online features from Redis/Feast,
-scoring transactions via Model Ensemble (XGBoost + LightGBM), and evaluating risk
-against the dynamically tuned cost-optimal decision threshold.
+Fetches online features from Redis and Feast, scores transactions with the
+XGBoost + LightGBM ensemble, and applies the tuned decision threshold.
 """
 
 import time
@@ -42,7 +42,7 @@ redis_client = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Loads Ensemble Model Artifact, Feast Registry & Redis Client on API startup."""
+    """Load the model, Feast store, and Redis client on startup."""
     global ensemble_model, feast_store, redis_client
     logger.info("Initializing Model Serving API Resources...")
 
@@ -113,7 +113,7 @@ def root() -> dict[str, str]:
 
 @app.get("/health", tags=["Health"])
 def health_check() -> dict[str, Any]:
-    """Healthcheck endpoint verifying model & infrastructure readiness."""
+    """Return model and Redis health status."""
     model_loaded = ensemble_model is not None
     redis_ok = check_redis_health(redis_client) if redis_client is not None else False
     decision_th = getattr(ensemble_model, "optimal_threshold", 0.5) if ensemble_model else None
@@ -131,7 +131,7 @@ def health_check() -> dict[str, Any]:
 
 @app.get("/ready", tags=["Health"])
 def readiness_check() -> dict[str, str]:
-    """Kubernetes/Container Readiness probe ensuring model and stores are operational."""
+    """Readiness probe that checks whether the model and Redis are available."""
     if ensemble_model is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -148,7 +148,7 @@ def readiness_check() -> dict[str, str]:
 
 @app.post("/predict", response_model=PredictionResponse, tags=["Prediction"])
 def predict_fraud(req: TransactionRequest) -> PredictionResponse:
-    """Sub-50ms Inference Endpoint with Dynamic Decision Threshold."""
+    """Score a transaction for fraud using online features and the tuned threshold."""
     start_time = time.perf_counter()
 
     if ensemble_model is None:
@@ -161,7 +161,7 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
     curr_amount = float(req.current_amount)
     decision_th = float(getattr(ensemble_model, "optimal_threshold", 0.5))
 
-    # Fail-Closed Guard: If Redis client is configured but unreachable -> Alert Manual Review
+    # Fail closed if Redis is configured but unreachable
     if redis_client is not None and not check_redis_health(redis_client):
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
         logger.error(f"[INFRA OUTAGE] Redis is unreachable for card '{card_id}'. Activating Fail-Closed Manual Review.")
@@ -179,7 +179,7 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
 
     is_cold_start = True
 
-    # Baseline Cold-Start Features (Safe Defaults for unseen cards)
+    # Default features for cards with no history
     online_features: dict[str, float] = {
         "trans_count_1m": 1.0,
         "trans_count_5m": 1.0,
@@ -198,7 +198,7 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
         "TransactionAmt": curr_amount,
     }
 
-    # Fetch real-time velocity features from Redis
+    # Load recent stream features from Redis
     if redis_client is not None:
         try:
             stream_data = redis_client.hgetall(format_card_stream_key(card_id))
@@ -209,7 +209,7 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
         except Exception as e:
             logger.warning(f"Redis stream feature lookup error for card '{card_id}': {e}")
 
-    # Fetch batch historical features via Feast
+    # Load batch features from Feast
     if feast_store and redis_client is not None:
         try:
             res_dict = feast_store.get_online_features(
@@ -229,7 +229,7 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
         except Exception as e:
             logger.warning(f"Feast online feature lookup error for card '{card_id}': {e}")
 
-    # Compute Derived Features
+    # Compute derived features
     avg_30d = online_features.get("avg_amount_30d", curr_amount)
     max_30d = online_features.get("max_amount_30d", curr_amount)
     online_features["amount_ratio_30d"], online_features["is_amount_gt_30d_max"] = derive_transaction_features(
@@ -239,7 +239,7 @@ def predict_fraud(req: TransactionRequest) -> PredictionResponse:
     feature_cols = ensemble_model.feature_names
     input_df = pd.DataFrame([online_features])[feature_cols].fillna(0.0)
 
-    # Run Model Inference via Encapsulated Ensemble Blending
+    # Run ensemble prediction
     fraud_score = float(ensemble_model.predict_proba(input_df)[0, 1])
     xgb_score = float(ensemble_model.xgb_model.predict_proba(input_df)[0, 1])
     lgb_score = float(ensemble_model.lgb_model.predict_proba(input_df)[0, 1])

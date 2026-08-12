@@ -10,7 +10,7 @@ try:
 except (ImportError, ModuleNotFoundError):
     shap = None
 
-# Page Configuration
+# Page configuration
 st.set_page_config(
     page_title="Real-Time Feature Store & Fraud Detection AI Platform",
     page_icon="🛡️",
@@ -30,7 +30,7 @@ DRIFT_HTML_PATH = Path(settings.dashboard_dir) / "feature_drift_report.html"
 
 @st.cache_resource
 def load_ensemble_model() -> FraudModelEnsemble | None:
-    """Loads and caches trained Model Ensemble pipeline."""
+    """Load and cache the trained ensemble model."""
     if MODEL_PATH.is_file():
         try:
             return joblib.load(MODEL_PATH)
@@ -42,7 +42,7 @@ def load_ensemble_model() -> FraudModelEnsemble | None:
 
 @st.cache_data
 def load_evaluation_report() -> dict | None:
-    """Loads model evaluation metrics JSON."""
+    """Load the evaluation report JSON."""
     if REPORT_JSON_PATH.is_file():
         try:
             with open(REPORT_JSON_PATH, "r", encoding="utf-8") as f:
@@ -53,7 +53,7 @@ def load_evaluation_report() -> dict | None:
 
 @st.cache_data
 def get_card_historical_features(card_id_str: str) -> tuple[dict[str, float], bool]:
-    """Lookup real features from batch_features.parquet & Redis or return cold-start baseline."""
+    """Look up card features from Redis and batch Parquet, or return default values."""
     features = {
         "trans_count_1m": 1.0,
         "trans_count_5m": 1.0,
@@ -72,7 +72,7 @@ def get_card_historical_features(card_id_str: str) -> tuple[dict[str, float], bo
     }
     found = False
 
-    # Lookup Redis stream features
+    # Check Redis for stream features
     try:
         r = get_redis_client()
         sdata = r.hgetall(format_card_stream_key(card_id_str))
@@ -84,7 +84,7 @@ def get_card_historical_features(card_id_str: str) -> tuple[dict[str, float], bo
     except Exception:
         pass
 
-    # Lookup Batch Parquet features
+    # Check the batch Parquet file for historical features
     parquet_path = Path(settings.batch_parquet_path)
     if parquet_path.is_file():
         try:
@@ -101,7 +101,7 @@ def get_card_historical_features(card_id_str: str) -> tuple[dict[str, float], bo
 
     return features, found
 
-# Custom Glassmorphic Dark Styling
+# Dark card styling
 st.markdown("""
 <style>
     .metric-card {
@@ -135,7 +135,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Application Header
+# Header
 st.title("💳 Real-Time Fraud Detection & Feature Store AI Platform")
 st.markdown("Enterprise MLOps Platform with Dual-Path Feature Ingestion, Model Ensemble (XGBoost + LightGBM), and Dynamic Decision Threshold Tuning.")
 
@@ -149,7 +149,7 @@ tab1, tab2, tab3, tab4 = st.tabs([
 model_pipeline = load_ensemble_model()
 eval_report = load_evaluation_report()
 
-# Tab 1: Real-Time Model Serving Simulator
+# Tab 1: Real-time scoring
 with tab1:
     st.subheader("⚡ Low-Latency Fraud Prediction & Dynamic Threshold Inference")
     st.write("Simulate real-time transactions by querying online features from Redis/Feast and evaluating risk against the Cost-Optimal Decision Threshold.")
@@ -177,7 +177,7 @@ with tab1:
             api_url = f"http://localhost:{settings.api_port}/predict"
             api_res = None
 
-            # Try calling live FastAPI Serving REST API first
+            # Try the live FastAPI /predict endpoint first
             try:
                 import json
                 import urllib.request
@@ -273,7 +273,7 @@ with tab1:
                 with c_shap2:
                     st.image(str(bar_path), caption="Global SHAP Feature Importance Ranking", use_container_width=True)
 
-# Tab 2: Model Performance & Cost Optimization Benchmark
+# Tab 2: Model metrics and cost curves
 with tab2:
     st.subheader("📊 Model Performance & Financial Cost Matrix Optimization")
     st.write("Comparative evaluation metrics and business cost minimization analysis using Dynamic Decision Threshold Tuning.")
@@ -303,7 +303,7 @@ with tab2:
         df_metrics = pd.DataFrame(rows)
         st.dataframe(df_metrics, use_container_width=True)
 
-        # Visualizations from models directory
+        # Saved evaluation plots
         cost_plot_path = Path(settings.model_dir) / "cost_vs_threshold.png"
         tradeoff_plot_path = Path(settings.model_dir) / "threshold_tradeoffs.png"
 
@@ -319,7 +319,7 @@ with tab2:
     else:
         st.warning(f"⚠️ Evaluation report JSON not found at `{REPORT_JSON_PATH}`. Run `python src/ml/train.py` to generate.")
 
-# Tab 3: Redis Feature Store Inspector
+# Tab 3: Redis inspector
 with tab3:
     st.subheader("🏪 Redis Online Feature Store Inspector")
     st.write("Inspect low-latency feature vectors stored in Redis Online Store.")
@@ -339,7 +339,7 @@ with tab3:
         except Exception as e:
             st.error(f"Redis Connection Error: {e}")
 
-# Tab 4: Evidently AI Data Drift Report
+# Tab 4: Evidently drift report
 with tab4:
     st.subheader("🛡️ Evidently AI Feature Drift & Quality Report")
     st.write("Embedded interactive Data Drift report generated by Evidently AI engine.")

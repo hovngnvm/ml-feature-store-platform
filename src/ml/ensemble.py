@@ -1,7 +1,4 @@
-"""Standalone Model Ensemble Module for Real-Time Fraud Detection.
-
-Eradicates __main__ serialization monkey-patching anti-patterns.
-"""
+"""XGBoost + LightGBM ensemble wrapper and shared feature derivation helpers."""
 
 from typing import Any
 import numpy as np
@@ -9,7 +6,7 @@ import pandas as pd
 
 
 class FraudModelEnsemble:
-    """Production Model Ensemble combining XGBoost & LightGBM with Weighted Blending & Dynamic Thresholding."""
+    """Weighted ensemble of XGBoost and LightGBM classifiers with a stored decision threshold."""
 
     def __init__(
         self,
@@ -36,7 +33,7 @@ class FraudModelEnsemble:
         self.threshold_metrics: dict[str, Any] = threshold_metrics or {}
 
     def predict_proba(self, X: pd.DataFrame | np.ndarray) -> np.ndarray:
-        """Returns 2D array of class probabilities [[p0, p1], ...]."""
+        """Return class probabilities [[p0, p1], ...] from the blended models."""
         if isinstance(X, pd.DataFrame):
             X = X[self.feature_names]
         p1_xgb = self.xgb_model.predict_proba(X)[:, 1]
@@ -46,7 +43,7 @@ class FraudModelEnsemble:
         return np.column_stack((p0_ensemble, p1_ensemble))
 
     def predict(self, X: pd.DataFrame | np.ndarray, threshold: float | None = None) -> np.ndarray:
-        """Returns binary predictions based on decision threshold (defaults to optimal_threshold)."""
+        """Return 0/1 predictions using the given threshold or self.optimal_threshold."""
         if threshold is None:
             threshold = self.optimal_threshold
         proba = self.predict_proba(X)[:, 1]
@@ -58,7 +55,7 @@ def derive_transaction_features(
     avg_amount_30d: Any,
     max_amount_30d: Any,
 ) -> tuple[Any, Any]:
-    """Computes standard derived features: (amount_ratio_30d, is_amount_gt_30d_max) for scalars or Series."""
+    """Compute (amount_ratio_30d, is_amount_gt_30d_max) for scalar values or Series."""
     if isinstance(amount, (pd.Series, np.ndarray)):
         ratio_30d = amount / (avg_amount_30d + 1.0)
         is_gt_max = (amount > max_amount_30d).astype(float)
