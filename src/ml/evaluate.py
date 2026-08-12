@@ -1,8 +1,8 @@
-"""Offline Model Evaluation & Benchmark Exporter with Dynamic Threshold & Cost Curve Analysis.
+"""
+Offline model evaluation and plot generation.
 
-Evaluates XGBoost, LightGBM, and Model Ensemble performance metrics,
-generating ROC Curves, Precision-Recall Curves, Confusion Matrix plots,
-and Financial Cost Optimization Curves vs Decision Thresholds.
+Evaluates XGBoost, LightGBM, and the ensemble on the validation split and saves
+ROC, PR, cost, threshold trade-off, and confusion matrix plots.
 """
 
 from pathlib import Path
@@ -36,7 +36,7 @@ logger = get_logger(__name__)
 
 
 def evaluate_models() -> None:
-    """Executes offline evaluation pipeline and exports benchmark plots."""
+    """Run offline evaluation and save metric plots to the models directory."""
     logger.info("Starting Offline Model Evaluation & Plot Export Pipeline...")
     path_model = Path(settings.model_artifact_path)
     path_dataset = Path(settings.ml_dataset_path)
@@ -47,7 +47,7 @@ def evaluate_models() -> None:
     df = pd.read_parquet(path_dataset)
     feature_cols = model_pipeline.feature_names
 
-    # Use the exact same Group-based Card Split as train.py
+    # Match the card_id validation split used in train.py
     if "card_id" in df.columns:
         gss = GroupShuffleSplit(n_splits=1, test_size=DEFAULT_TEST_SIZE, random_state=RANDOM_SEED)
         train_idx, val_idx = next(gss.split(df, groups=df["card_id"]))
@@ -73,7 +73,7 @@ def evaluate_models() -> None:
     model_dir_path = Path(settings.model_dir)
     model_dir_path.mkdir(parents=True, exist_ok=True)
 
-    # ROC Curve
+    # ROC curve
     plt.figure(figsize=(8, 6))
     fpr_xgb, tpr_xgb, _ = roc_curve(y_val, y_prob_xgb)
     fpr_lgb, tpr_lgb, _ = roc_curve(y_val, y_prob_lgb)
@@ -93,7 +93,7 @@ def evaluate_models() -> None:
     plt.close()
     logger.info(f"Saved ROC Curve plot to '{roc_path}'")
 
-    # Precision-Recall Curve
+    # Precision-recall curve
     plt.figure(figsize=(8, 6))
     p_xgb, r_xgb, _ = precision_recall_curve(y_val, y_prob_xgb)
     p_lgb, r_lgb, _ = precision_recall_curve(y_val, y_prob_lgb)
@@ -112,7 +112,7 @@ def evaluate_models() -> None:
     plt.close()
     logger.info(f"Saved Precision-Recall Curve plot to '{pr_path}'")
 
-    # Financial Cost Curve vs Decision Threshold
+    # Cost curve across decision thresholds
     thresholds = np.linspace(THRESHOLD_START, THRESHOLD_END, THRESHOLD_STEPS)
     total_costs = []
     fn_costs = []
@@ -175,7 +175,7 @@ def evaluate_models() -> None:
     plt.close()
     logger.info(f"Saved Financial Cost Curve plot to '{cost_plot_path}'")
 
-    # Precision, Recall, F1, F2 vs Decision Threshold
+    # Precision, recall, F1, and F2 across decision thresholds
     plt.figure(figsize=(10, 6))
     plt.plot(thresholds, precisions, label="Precision", color="dodgerblue", linewidth=2)
     plt.plot(thresholds, recalls, label="Recall (Fraud Coverage)", color="forestgreen", linewidth=2)
@@ -194,7 +194,7 @@ def evaluate_models() -> None:
     plt.close()
     logger.info(f"Saved Threshold Trade-offs plot to '{tradeoff_plot_path}'")
 
-    # Confusion Matrix at Optimal Threshold
+    # Confusion matrix at the tuned threshold
     y_pred_opt = (y_prob_ens >= optimal_th).astype(int)
     cm = confusion_matrix(y_val, y_pred_opt)
     fig, ax = plt.subplots(figsize=(6, 5))

@@ -1,8 +1,8 @@
-"""Model Ensemble Training & Evaluation Pipeline with Dynamic Decision Threshold Tuning.
+"""
+Train the XGBoost + LightGBM fraud ensemble and tune the decision threshold.
 
-Trains XGBoost and LightGBM models on offline features, optimizes decision thresholds
-based on Financial Cost Matrix (minimizing transaction losses & false positive friction),
-and exports production model artifacts.
+Optimizes the threshold against transaction amounts and false-positive costs,
+then saves the model artifact and evaluation report.
 """
 
 from pathlib import Path
@@ -44,7 +44,7 @@ def find_optimal_decision_threshold(
     amounts: np.ndarray | None = None,
     cost_fp: float = settings.default_fp_cost,
 ) -> dict[str, Any]:
-    """Finds optimal decision threshold minimizing total financial loss using a Cost Matrix."""
+    """Sweep thresholds to find the cost-optimal, F1-optimal, and F2-optimal cutoffs."""
     y_true = np.asarray(y_true).astype(int)
     y_proba = np.asarray(y_proba).astype(float)
     if amounts is None:
@@ -66,11 +66,11 @@ def find_optimal_decision_threshold(
     for th in thresholds:
         preds = (y_proba >= th).astype(int)
 
-        # FN: Actual fraud missed
+        # Missed fraud (false negatives)
         fn_mask = (y_true == 1) & (preds == 0)
         cost_fn = float(amounts[fn_mask].sum())
 
-        # FP: Legitimate transaction falsely flagged
+        # False alarms (false positives)
         fp_mask = (y_true == 0) & (preds == 1)
         cost_fp_total = float(fp_mask.sum() * cost_fp)
 
@@ -83,7 +83,7 @@ def find_optimal_decision_threshold(
             min_cost = total_cost
             best_cost_threshold = float(th)
 
-        # F1 and F2 computation
+        # F1 and F2 scores
         tp = float(((y_true == 1) & (preds == 1)).sum())
         fp = float(fp_mask.sum())
         fn = float(fn_mask.sum())
@@ -135,7 +135,7 @@ def evaluate_model_performance(
     y_proba: np.ndarray,
     threshold: float = 0.5,
 ) -> dict[str, Any]:
-    """Calculates PR-AUC, ROC-AUC, F1-Score, and Confusion Matrix at given threshold."""
+    """Compute PR-AUC, ROC-AUC, F1 score, and confusion matrix at a given threshold."""
     precision, recall, _ = precision_recall_curve(y_true, y_proba)
     pr_auc_score = float(auc(recall, precision))
     roc_score = float(roc_auc_score(y_true, y_proba))
@@ -164,7 +164,7 @@ def train_ensemble_pipeline(
     model_output_path: str | Path = settings.model_artifact_path,
     report_output_path: str | Path = settings.report_json_path,
 ) -> dict[str, Any]:
-    """Trains XGBoost + LightGBM Model Ensemble, tunes optimal threshold, and exports artifacts."""
+    """Train XGBoost and LightGBM, tune the decision threshold, and save the model and report."""
     path_dataset = Path(dataset_path)
     logger.info(f"Loading ML Training Dataset from '{path_dataset}'...")
     if not path_dataset.exists():
@@ -174,7 +174,7 @@ def train_ensemble_pipeline(
     target_col = "is_fraud"
     feature_cols = [c for c in df.columns if c not in ["card_id", "TransactionID", target_col]]
 
-    # Group-based Card Split to prevent Data Leakage across transactions of the same card
+    # Split by card_id so the same card does not appear in both train and validation
     if "card_id" in df.columns:
         gss = GroupShuffleSplit(n_splits=1, test_size=DEFAULT_TEST_SIZE, random_state=RANDOM_SEED)
         train_idx, val_idx = next(gss.split(df, groups=df["card_id"]))
@@ -193,20 +193,20 @@ def train_ensemble_pipeline(
         )
         logger.info(f"Split Dataset into Train ({len(X_train):,} samples) and Validation ({len(X_val):,} samples)")
 
-    # Save Reference Baseline Dataset for Evidently AI Data Drift Monitoring
+    # Save a training sample as the reference baseline for drift monitoring
     baseline_dir = Path(settings.lakehouse_base_dir) / "baseline"
     baseline_dir.mkdir(parents=True, exist_ok=True)
     baseline_path = baseline_dir / "reference_baseline.parquet"
     X_train.head(5000).to_parquet(baseline_path, index=False)
     logger.info(f"Saved Evidently AI Reference Baseline Dataset to '{baseline_path}'")
 
-    # Compute scale_pos_weight for XGBoost to handle imbalanced fraud data
+    # Balance positive and negative classes for XGBoost
     neg_count = (y_train == 0).sum()
     pos_count = (y_train == 1).sum()
     scale_pos_weight = neg_count / max(1, pos_count)
     logger.info(f"Calculated scale_pos_weight for Imbalanced Fraud Data: {scale_pos_weight:.2f}")
 
-    # Train XGBoost Classifier
+    # Train XGBoost
     logger.info("Training Model 1: XGBoost Classifier...")
     model_xgb = xgb.XGBClassifier(
         n_estimators=100,
@@ -219,7 +219,7 @@ def train_ensemble_pipeline(
     )
     model_xgb.fit(X_train, y_train)
 
-    # Train LightGBM Classifier
+    # Train LightGBM
     logger.info("Training Model 2: LightGBM Classifier...")
     model_lgb = lgb.LGBMClassifier(
         n_estimators=100,
@@ -232,12 +232,12 @@ def train_ensemble_pipeline(
     )
     model_lgb.fit(X_train, y_train)
 
-    # Predict Probabilities on Validation Set
+    # Score the validation set
     p_xgb = model_xgb.predict_proba(X_val)[:, 1]
     p_lgb = model_lgb.predict_proba(X_val)[:, 1]
     p_ensemble = 0.5 * p_xgb + 0.5 * p_lgb
 
-    # Dynamic Decision Threshold Tuning via Cost Matrix
+    # Tune the decision threshold
     val_amounts = X_val["TransactionAmt"].values if "TransactionAmt" in X_val.columns else np.ones(len(X_val)) * 100.0
     threshold_tuning = find_optimal_decision_threshold(
         y_true=y_val.values,
@@ -247,13 +247,13 @@ def train_ensemble_pipeline(
     )
     optimal_th = threshold_tuning["optimal_threshold"]
 
-    # Evaluate Performance across baseline 0.5 and cost-optimal threshold
+    # Evaluate at 0.5 and at the tuned threshold
     res_xgb = evaluate_model_performance("XGBoost", y_val.values, p_xgb, threshold=0.5)
     res_lgb = evaluate_model_performance("LightGBM", y_val.values, p_lgb, threshold=0.5)
     res_ensemble_default = evaluate_model_performance("Model Ensemble (Default 0.5)", y_val.values, p_ensemble, threshold=0.5)
     res_ensemble_optimal = evaluate_model_performance("Model Ensemble (Cost-Optimal)", y_val.values, p_ensemble, threshold=optimal_th)
 
-    # Construct & Export Model Ensemble Pipeline with Optimal Threshold
+    # Save the ensemble model
     ensemble_pipeline = FraudModelEnsemble(
         xgb_model=model_xgb,
         lgb_model=model_lgb,
@@ -269,7 +269,7 @@ def train_ensemble_pipeline(
     joblib.dump(ensemble_pipeline, path_model)
     logger.info(f"Saved Ensemble Model Artifact with Optimal Threshold ({optimal_th:.4f}) to '{path_model}'")
 
-    # Save Evaluation Report JSON
+    # Save the evaluation report
     report_dict: dict[str, Any] = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "dataset_size": len(df),

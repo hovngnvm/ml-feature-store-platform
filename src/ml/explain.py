@@ -1,8 +1,4 @@
-"""Global Model Explainability Engine (SHAP).
-
-Computes Global SHAP values across the dataset, generating
-Global SHAP Beeswarm Summary plots and Feature Importance Bar charts.
-"""
+"""Generate global SHAP summary and feature importance plots for the ensemble."""
 
 from pathlib import Path
 import joblib
@@ -18,7 +14,7 @@ logger = get_logger(__name__)
 
 
 def generate_global_shap_explanations(sample_size: int = 2000) -> None:
-    """Computes Global SHAP values and exports global explainability plots."""
+    """Compute SHAP values on a sample and save beeswarm and bar plots."""
     logger.info("Starting Global SHAP Explainability Engine...")
     path_model = Path(settings.model_artifact_path)
     path_dataset = Path(settings.ml_dataset_path)
@@ -51,7 +47,7 @@ def generate_global_shap_explanations(sample_size: int = 2000) -> None:
     dashboard_dir = Path(settings.dashboard_dir)
     dashboard_dir.mkdir(parents=True, exist_ok=True)
 
-    # Global SHAP Summary Beeswarm Plot
+    # Beeswarm summary plot
     plt.figure(figsize=(10, 6))
     shap.summary_plot(shap_values_ens, X_sample, show=False)
     plt.title("Global SHAP Summary (Beeswarm Impact Distribution)", fontsize=14, pad=15)
@@ -60,7 +56,7 @@ def generate_global_shap_explanations(sample_size: int = 2000) -> None:
     plt.close()
     logger.info(f"Saved Global SHAP Beeswarm Plot to '{beeswarm_path}'")
 
-    # Global Feature Importance Bar Chart
+    # Feature importance bar chart
     plt.figure(figsize=(10, 6))
     shap.summary_plot(shap_values_ens, X_sample, plot_type="bar", show=False)
     plt.title("Global Feature Importance Ranking (Mean |SHAP Value|)", fontsize=14, pad=15)
