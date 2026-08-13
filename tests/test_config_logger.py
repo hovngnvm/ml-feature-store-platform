@@ -1,6 +1,4 @@
-"""
-Unit test suite for Centralized Settings, Logger, and Ensemble utilities.
-"""
+"""Tests for settings, logger, producer helper, and ensemble wrapper."""
 
 import numpy as np
 import pandas as pd
@@ -12,7 +10,7 @@ from src.producer.producer import SECONDS_PER_DAY, format_event
 
 
 def test_system_settings_paths() -> None:
-    """Verifies core system settings paths and configurations are properly initialized."""
+    """Verify default settings paths, ports, and cached singleton behavior."""
     assert settings.project_dir is not None
     assert settings.data_dir.endswith("data")
     assert settings.model_dir.endswith("models")
@@ -32,7 +30,7 @@ def test_system_settings_paths() -> None:
 
 
 def test_producer_module_constants() -> None:
-    """Verifies SECONDS_PER_DAY constant and format_event helper in producer."""
+    """Verify SECONDS_PER_DAY and format_event output fields."""
     assert SECONDS_PER_DAY == 86400
     sample_row = pd.Series({
         "TransactionID": 1001,
@@ -55,7 +53,7 @@ def test_producer_module_constants() -> None:
 
 
 def test_iso_logger_initialization() -> None:
-    """Verifies ISO 8601 logger creation and properties."""
+    """Verify logger creation and propagate=False."""
     logger = get_logger(__name__)
     assert logger is not None
     assert logger.name == __name__
@@ -63,7 +61,7 @@ def test_iso_logger_initialization() -> None:
 
 
 def test_fraud_model_ensemble_instantiation() -> None:
-    """Verifies FraudModelEnsemble instantiation and scoring methods."""
+    """Verify FraudModelEnsemble predict_proba and predict."""
     class DummyModel:
         def predict_proba(self, X):
             n = len(X)

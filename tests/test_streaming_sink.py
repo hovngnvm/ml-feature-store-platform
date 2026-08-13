@@ -1,4 +1,4 @@
-"""Automated Test Suite for DualPathRedisFeatureSink & Stream DLQ Isolation."""
+"""Tests for DualPathRedisFeatureSink event validation and DLQ routing."""
 
 from unittest.mock import MagicMock
 from src.streaming.flink_feature_job import DualPathRedisFeatureSink

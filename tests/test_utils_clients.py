@@ -1,4 +1,4 @@
-"""Automated Test Suite for MinIO S3 and Redis Shared Utilities."""
+"""Tests for MinIO and Redis client helpers."""
 
 from unittest.mock import MagicMock
 from src.utils.minio_client import ensure_bucket_exists, upload_file_to_minio
@@ -30,7 +30,7 @@ def test_redis_client_healthcheck_fallback() -> None:
 
 
 def test_upload_file_to_minio_missing_file(tmp_path) -> None:
-    """Verifies upload_file_to_minio handles missing local file gracefully."""
+    """Return False when the local file does not exist."""
     missing_file = tmp_path / "non_existent_file.parquet"
     result = upload_file_to_minio(missing_file, object_name="test.parquet")
     assert result is False

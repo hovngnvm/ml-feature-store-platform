@@ -1,15 +1,11 @@
-"""
-Automated Data Quality Gate Test Suite.
-
-Verifies schema assertion gate filters valid transactions and quarantines invalid records.
-"""
+"""Tests for batch data quality validation."""
 
 import pandas as pd
 from src.quality.data_assert import validate_batch_dataframe
 
 
 def test_data_quality_gate() -> None:
-    """Verifies Schema Assertion Gate filters valid and quarantined invalid rows."""
+    """Verify valid rows pass and negative counts are quarantined."""
     valid_data = pd.DataFrame([{
         "card_id": "11556",
         "trans_count_7d": 3,
@@ -39,7 +35,7 @@ def test_data_quality_gate() -> None:
 
 
 def test_data_quality_gate_custom_index() -> None:
-    """Verifies Schema Assertion Gate handles non-default indexes without IndexError."""
+    """Verify non-default DataFrame indexes do not raise IndexError."""
     df_mixed = pd.DataFrame([
         {
             "card_id": "card_ok",
