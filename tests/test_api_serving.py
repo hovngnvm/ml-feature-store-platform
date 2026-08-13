@@ -1,8 +1,4 @@
-"""
-Automated Model Serving API Test Suite.
-
-Verifies FastAPI health probe, online feature inference endpoints, and error handling.
-"""
+"""Tests for FastAPI health, readiness, and prediction endpoints."""
 
 from unittest.mock import MagicMock
 import numpy as np
@@ -69,7 +65,7 @@ def mock_feast_store(monkeypatch):
 
 
 def test_fastapi_health_endpoint(mock_redis_healthy) -> None:
-    """Verifies GET /health returns HTTP 200 status."""
+    """Verify GET /health returns HTTP 200 and expected status fields."""
 
     with TestClient(app) as client:
         response = client.get("/health")
@@ -80,7 +76,7 @@ def test_fastapi_health_endpoint(mock_redis_healthy) -> None:
 
 
 def test_fastapi_readiness_endpoint_ready(mock_ensemble_model, mock_redis_healthy) -> None:
-    """Verifies GET /ready returns HTTP 200 when both model and redis are ready."""
+    """Verify GET /ready returns HTTP 200 when model and Redis are ready."""
     with TestClient(app) as client:
         response = client.get("/ready")
         assert response.status_code == 200
@@ -89,7 +85,7 @@ def test_fastapi_readiness_endpoint_ready(mock_ensemble_model, mock_redis_health
 
 
 def test_fastapi_readiness_endpoint_redis_unreachable(mock_ensemble_model, monkeypatch) -> None:
-    """Verifies GET /ready returns HTTP 503 when redis store is unreachable."""
+    """Verify GET /ready returns HTTP 503 when Redis is unreachable."""
     mock_redis = MagicMock()
     monkeypatch.setattr("src.api.main.redis_client", mock_redis)
     monkeypatch.setattr("src.api.main.check_redis_health", lambda client: False)
@@ -99,7 +95,7 @@ def test_fastapi_readiness_endpoint_redis_unreachable(mock_ensemble_model, monke
 
 
 def test_fastapi_predict_endpoint(mock_ensemble_model, mock_redis_healthy, mock_feast_store) -> None:
-    """Verifies POST /predict returns valid fraud score, decision, and decision_threshold with HTTP 200."""
+    """Verify POST /predict returns a valid score, decision, and threshold."""
     with TestClient(app) as client:
         payload = {
             "card_id": "11556",
@@ -121,7 +117,7 @@ def test_fastapi_predict_endpoint(mock_ensemble_model, mock_redis_healthy, mock_
 
 
 def test_fastapi_predict_endpoint_redis_unreachable_fail_closed(mock_ensemble_model, monkeypatch) -> None:
-    """Verifies POST /predict activates Fail-Closed Manual Review when Redis is unreachable."""
+    """Verify POST /predict fails closed to manual review when Redis is unreachable."""
     mock_redis = MagicMock()
     monkeypatch.setattr("src.api.main.redis_client", mock_redis)
     monkeypatch.setattr("src.api.main.check_redis_health", lambda client: False)

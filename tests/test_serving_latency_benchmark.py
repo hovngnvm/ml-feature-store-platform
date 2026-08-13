@@ -1,8 +1,8 @@
-"""Real-Time Serving Latency Benchmark & Performance Regression Suite.
+"""
+Warm-path serving latency benchmark and regression test.
 
-Measures nanosecond-precision execution percentiles (p50, p90, p95, p99)
-across Online Feature Parsing, On-Demand Feature Engineering, and Model
-Ensemble Blended Scoring over warm-path inference iterations.
+Measures p50, p90, p95, and p99 latency across feature lookup, feature
+derivation, and ensemble prediction.
 """
 
 from pathlib import Path
@@ -24,7 +24,7 @@ def assemble_feature_payload(
     online_cache: dict[str, dict[str, Any]],
     feature_names: list[str]
 ) -> tuple[dict[str, Any], pd.DataFrame]:
-    """Simulates on-demand feature engineering and builds model input DataFrame."""
+    """Build a single-row model input DataFrame from cached card features."""
     cached = online_cache.get(card_id, {})
     avg_30d = cached.get("avg_amount_30d", 100.0)
     max_30d = cached.get("max_amount_30d", 500.0)
@@ -56,7 +56,7 @@ def assemble_feature_payload(
 
 
 def run_latency_benchmark(num_iterations: int = 1000, save_report: bool = True) -> dict[str, Any]:
-    """Executes warm-path serving benchmark requests and computes latency percentiles."""
+    """Run warm-path serving iterations and return latency percentiles."""
     model_path = Path(settings.model_artifact_path)
     if not model_path.exists():
         raise FileNotFoundError(f"Model artifact not found at: {model_path}")
@@ -83,7 +83,7 @@ def run_latency_benchmark(num_iterations: int = 1000, save_report: bool = True) 
         }
     }
 
-    # Warm up JIT and C-extension buffers
+    # Warm up model and buffers
     for _ in range(10):
         _, df_warmup = assemble_feature_payload("11556", 750.0, online_cache, feature_names)
         _ = model_pipeline.predict_proba(df_warmup)
@@ -99,15 +99,15 @@ def run_latency_benchmark(num_iterations: int = 1000, save_report: bool = True) 
 
         t_start = time.perf_counter_ns()
 
-        # Step 1: Online Feature Retrieval
+        # Step 1: Feature lookup
         _ = online_cache.get(card_id, {})
         t_lookup = time.perf_counter_ns()
 
-        # Step 2: Dynamic Feature Transformation
+        # Step 2: Feature derivation
         _, df_input = assemble_feature_payload(card_id, current_amount, online_cache, feature_names)
         t_transform = time.perf_counter_ns()
 
-        # Step 3: Model Ensemble Blended Inference
+        # Step 3: Model prediction
         _ = model_pipeline.predict_proba(df_input)[:, 1][0]
         t_predict = time.perf_counter_ns()
 
@@ -151,7 +151,7 @@ import pytest
 
 
 def test_serving_warm_path_latency_meets_sla() -> None:
-    """Performance regression test: ensures warm-path inference latency remains within SLA."""
+    """Verify warm-path p95 latency stays under 60ms."""
     model_path = Path(settings.model_artifact_path)
     if not model_path.exists():
         pytest.skip(f"Model artifact not found at {model_path}; skipping warm-path latency SLA test.")

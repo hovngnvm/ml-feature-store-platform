@@ -1,8 +1,4 @@
-"""
-Automated Machine Learning Algorithm Test Suite.
-
-Verifies Cost Matrix optimization logic, Dynamic Decision Threshold Tuning, and financial fraud savings.
-"""
+"""Tests for threshold tuning and offline model evaluation."""
 
 from pathlib import Path
 import pytest
@@ -13,18 +9,18 @@ from src.ml.evaluate import evaluate_models
 
 
 def test_optimal_threshold_tuning() -> None:
-    """Verifies Cost Matrix optimal threshold optimization logic and savings calculation."""
-    # Synthetic imbalanced test dataset (10 fraud cases, 90 clean cases)
+    """Verify threshold tuning returns valid cutoffs and non-negative cost savings."""
+    # Synthetic imbalanced dataset: 10 fraud, 90 legitimate
     np.random.seed(42)
     y_true = np.array([1] * 10 + [0] * 90)
-    # Fraud probabilities: frauds have scores ~0.3-0.7, clean cases ~0.05-0.2
+    # Fraud scores ~0.25-0.70, legitimate scores ~0.01-0.25
     y_proba = np.concatenate([
         np.random.uniform(0.25, 0.70, size=10),
         np.random.uniform(0.01, 0.25, size=90)
     ])
     amounts = np.concatenate([
-        np.random.uniform(300.0, 1500.0, size=10),  # High fraud transaction amounts
-        np.random.uniform(20.0, 100.0, size=90)     # Normal transactions
+        np.random.uniform(300.0, 1500.0, size=10),  # Fraud amounts
+        np.random.uniform(20.0, 100.0, size=90)     # Legitimate amounts
     ])
 
     res = find_optimal_decision_threshold(y_true, y_proba, amounts, cost_fp=2.0)
@@ -39,7 +35,7 @@ def test_optimal_threshold_tuning() -> None:
 
 
 def test_evaluate_models_execution() -> None:
-    """Verifies offline model evaluation pipeline runs without errors."""
+    """Verify offline model evaluation generates all expected plots."""
     if not Path(settings.model_artifact_path).exists() or not Path(settings.ml_dataset_path).exists():
         pytest.skip(f"Model artifact ({settings.model_artifact_path}) or dataset ({settings.ml_dataset_path}) missing; skipping offline evaluation test.")
 

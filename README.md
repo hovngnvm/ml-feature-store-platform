@@ -2,7 +2,36 @@
 
 ## Project overview
 
-This platform serves XGBoost and LightGBM fraud detection ensembles through FastAPI under a sub-50ms P95 latency budget. It pairs PyFlink streaming window aggregations with DuckDB batch transforms, using Feast with Redis for sub-1ms online lookups and MinIO S3 for historical joins. Prefect 3 orchestrates continuous training, with drift monitoring from Evidently AI and telemetry exported to Prometheus and Streamlit.
+An end-to-end fraud detection platform that serves XGBoost and LightGBM ensembles through FastAPI within a 50ms P95 latency budget. PyFlink computes streaming window aggregations, while DuckDB runs batch transforms over historical transactions. Feast uses Redis for sub-1ms online feature lookups and MinIO S3 for offline joins. Prefect 3 orchestrates training workflows, Evidently AI monitors feature drift, and Prometheus and Streamlit provide system telemetry and dashboards.
+
+## Visual demonstration and results
+
+The platform evaluates incoming transactions against dual-path Redis and Feast features within a 50ms P95 latency SLA, pairing live alert triage in Streamlit with global SHAP attribution.
+
+![Real-time fraud detection and feature store console](docs/images/fraud_triage_console.png)
+
+### Model explainability
+
+![Model explainability with SHAP summary beeswarm](docs/images/shap_summary_beeswarm.png)
+
+### End-to-end inference trace
+
+```
+Live Transaction (card_id: "5284", amount: 420.0)
+  │
+  ├─► PyFlink / Redis (<= 0.03ms): 8 streaming velocity features
+  ├─► Feast / MinIO Lakehouse: 6 historical batch aggregates
+  └─► Python On-Demand (1.15ms P50): 2 derived interaction ratios
+  │
+  ▼  17-Feature Serving Vector Assembly
+Blended Model Ensemble (XGBoost 68.5% + LightGBM 78.7%)
+  │
+  ▼  Cost-Optimal Decision Threshold Evaluator (theta* = 0.5800)
+Scored Verdict: is_fraud = 1, fraud_score = 0.7359, decision = FRAUD DETECTED (31.91ms E2E)
+  │
+  ▼  Streamlit Dashboard (:8501) & Prometheus Telemetry (:9090)
+Real-time Transaction Feed, Alert Triage, and Evidently AI Drift Reports
+```
 
 ## Architecture and tech stack
 
@@ -135,16 +164,16 @@ flowchart LR
 
 ### Drift-driven continuous training (`src/quality/feature_monitoring.py`)
 - Runs distribution divergence tests comparing production feature values against baseline data.
-- Outputs an audit report to `dashboards/feature_drift_report.html` and flags Prefect to trigger retraining when drift exceeds threshold.
+- Outputs an audit report to `dashboards/feature_drift_report.html` and triggers Prefect retraining when drift exceeds the configured threshold.
 
 ### Fail-closed outage guard (`src/api/main.py`)
-- If Redis is unreachable during live inference (`check_redis_health == False`), the API flags `ALERT: INFRA_OUTAGE_MANUAL_REVIEW` with `is_fraud=1` and `fraud_score=1.0`. Suspicious or unverified transactions are queued for manual review.
+- If Redis is unreachable during live inference, the API flags `ALERT: INFRA_OUTAGE_MANUAL_REVIEW` with `is_fraud=1` and `fraud_score=1.0`. Suspicious or unverified transactions are queued for manual review.
 
 ### Sliding window hydration (`src/streaming/flink_feature_job.py`)
 - The stream processor records event timestamps into Redis sorted sets (`card:{card_id}:events_window`) with a 24-hour TTL.
-- On container or process restart, the stream processor reads historical events back from Redis into in-memory deques to restore window state.
+- On container or process restart, the processor reads historical events back from Redis into in-memory deques to restore window state.
 
-## Inference API contracts (`/predict`)
+## Inference API contracts (/predict)
 
 ### Request contract
 ```json
@@ -206,7 +235,7 @@ flowchart LR
 
 ### Feature ingestion
 - Stream processing: Consumes transactions from Redpanda or Kafka (`raw_transactions`). Calculates sliding window counts (1m, 5m, 1h) and amounts (24h average, standard deviation, and maximum) and writes them to Redis.
-- Window recovery: Window events persist to Redis sorted sets (`card:{card_id}:events_window`) with a 24-hour TTL, allowing in-memory deques to rebuild state on process restarts.
+- Window recovery: Window events persist to Redis sorted sets (`card:{card_id}:events_window`) with a 24-hour TTL, so in-memory deques can restore state on process restarts.
 - Dead letter queue: Malformed JSON, negative transaction amounts, or missing entity keys route to `data/lakehouse/dlq/stream_errors.parquet`.
 - Batch lakehouse: DuckDB computes 7-day and 30-day windowed metrics (`trans_count_7d`, `trans_count_30d`, `avg_amount_30d`, `max_amount_30d`, `distinct_addr_7d`, `days_since_last_trans`) from historical logs and writes partitioned Parquet files to MinIO.
 
@@ -217,15 +246,15 @@ flowchart LR
 - Derived features: Calculates `amount_ratio_30d` and `is_amount_gt_30d_max` in Python via `derive_transaction_features()` during both training and live serving.
 
 ### Continuous training and model ensemble
-- Dataset refresh: Step 4 of the Prefect pipeline calls `prepare_training_dataset()` prior to model training.
-- Ensemble model: Blends predictions from XGBoost and LightGBM classifiers to maximize Precision-Recall AUC and ROC-AUC.
+- Dataset refresh: The Prefect workflow calls `prepare_training_dataset()` before model training.
+- Ensemble model: Combines predictions from XGBoost and LightGBM classifiers to optimize PR-AUC and ROC-AUC.
 - Explainability: Generates SHAP value rankings and summary plots (`dashboards/shap_summary_beeswarm.png`).
 - Retraining triggers: Prefect executes retraining on a weekly schedule or when Evidently AI flags feature drift.
 
 ### Model serving and observability
 - FastAPI serving (`src/api/main.py`): Fetches stream features from Redis, retrieves batch features via Feast, computes derived features, and scores transactions in under 50ms at P95.
-- Outage protection: Triggers `ALERT: INFRA_OUTAGE_MANUAL_REVIEW` if Redis drops.
-- Prefect orchestration (`src/orchestration/execute.py`): Coordinates the four pipeline stages: batch aggregation, Feast materialization, drift checks, and model retraining.
+- Outage protection: Returns `ALERT: INFRA_OUTAGE_MANUAL_REVIEW` when Redis is unreachable.
+- Prefect orchestration (`src/orchestration/execute.py`): Coordinates batch aggregation, Feast materialization, drift checks, and model retraining.
 - Streamlit dashboard (`dashboards/app.py`): Displays transactions, fraud alerts, model metrics, SHAP charts, and drift status with automatic fallback to local pipeline evaluation if FastAPI is offline.
 - Prometheus: Scrapes Redis memory, operation counts, and exporter metrics.
 
@@ -234,68 +263,68 @@ flowchart LR
 ```
 ml-feature-store-platform/
 │
-├── feature_repository/                # Feast Feature Store Definitions
+├── feature_repository/                # Feast feature store definitions
 │   ├── entities.py                    # Card entity schema definition (card_id primary key)
-│   ├── feature_store.yaml             # Feast provider, registry & online/offline store config
-│   └── features.py                    # Batch Feature View & FileSource definitions
+│   ├── feature_store.yaml             # Feast provider, registry, and storage configuration
+│   └── features.py                    # Batch feature view and file source definitions
 │
-├── src/                               # System Core Source Code
-│   ├── api/                           # Low-Latency Model Serving REST API
-│   │   └── main.py                    # FastAPI server (< 50ms P95 SLA) fetching online features & scoring fraud
+├── src/                               # Application source code
+│   ├── api/                           # Model serving REST API
+│   │   └── main.py                    # FastAPI server scoring fraud transactions with sub-50ms P95 latency
 │   │
-│   ├── config/                        # System Configurations
+│   ├── config/                        # System configuration
 │   │   ├── __init__.py
-│   │   └── settings.py                # Pydantic Settings loading environment variables & system paths
+│   │   └── settings.py                # Pydantic settings loading environment variables and system paths
 │   │
-│   ├── ml/                            # Machine Learning Engine & Model Training
-│   │   ├── ensemble.py                # Blended Model Ensemble wrapper (XGBoost + LightGBM)
-│   │   ├── evaluate.py                # Model evaluation (PR-AUC, ROC-AUC, Confusion Matrix)
-│   │   ├── explain.py                 # SHAP explainability analysis & summary plot generation
-│   │   ├── prepare_dataset.py         # Offline feature joiner & train/test split dataset builder
-│   │   └── train.py                   # Model ensemble training pipeline execution script
+│   ├── ml/                            # Machine learning and model training
+│   │   ├── ensemble.py                # Model ensemble (XGBoost and LightGBM)
+│   │   ├── evaluate.py                # Evaluation metrics (PR-AUC, ROC-AUC, confusion matrix)
+│   │   ├── explain.py                 # SHAP explainability analysis and plot generation
+│   │   ├── prepare_dataset.py         # Offline feature joiner and dataset builder
+│   │   └── train.py                   # Model training script
 │   │
-│   ├── offline/                       # Batch Feature Engine
-│   │   └── batch_feature_job.py       # DuckDB analytical job: computes 7d/30d historical aggregates
+│   ├── offline/                       # Batch feature engine
+│   │   └── batch_feature_job.py       # DuckDB analytical job for 7d and 30d historical aggregates
 │   │
-│   ├── orchestration/                 # Prefect Workflow Engine
-│   │   └── execute.py                 # 4-Step Prefect 3 Flow (Lakehouse, Materialize, Drift, CT)
+│   ├── orchestration/                 # Prefect workflow engine
+│   │   └── execute.py                 # Prefect 3 flow (lakehouse, materialize, drift, retrain)
 │   │
-│   ├── producer/                      # Event Simulation Stream Producer
-│   │   └── producer.py                # High-frequency Redpanda/Kafka producer (normal transactions & fraud bursts)
+│   ├── producer/                      # Stream event producer
+│   │   └── producer.py                # Redpanda and Kafka event producer
 │   │
-│   ├── quality/                       # Data Quality & Drift Detection Governance
-│   │   ├── data_assert.py             # Vectorized DataFrame Schema assertions & quality constraints
-│   │   └── feature_monitoring.py      # Evidently AI feature drift analysis & HTML report generator
+│   ├── quality/                       # Data quality and drift monitoring
+│   │   ├── data_assert.py             # Vectorized schema assertions and quality constraints
+│   │   └── feature_monitoring.py      # Evidently AI drift analysis and HTML report generator
 │   │
-│   ├── streaming/                     # Real-Time Processing Engine
-│   │   └── flink_feature_job.py       # Dual-engine job (Direct/Flink): sliding window aggregations & DLQ output
+│   ├── streaming/                     # Real-time stream processing
+│   │   └── flink_feature_job.py       # Dual-engine job (Direct/Flink) for window aggregations and DLQ output
 │   │
-│   └── utils/                         # Infrastructure Client Utilities
-│       ├── logger.py                  # Standardized ISO-8601 logging utility
-│       ├── minio_client.py            # MinIO S3 object storage client & bucket helper
-│       └── redis_client.py            # Redis client wrapper with connection pooling & healthchecks
+│   └── utils/                         # Infrastructure client utilities
+│       ├── logger.py                  # Structured logging utility
+│       ├── minio_client.py            # MinIO S3 client helper
+│       └── redis_client.py            # Redis client wrapper with connection pooling and health checks
 │
-├── dashboards/                        # UI & Monitoring Configurations
-│   ├── app.py                         # Interactive Streamlit BI & Fraud Analytics Dashboard
-│   └── prometheus.yml                 # Prometheus scrapers configuration (Redis exporter)
+├── dashboards/                        # UI and monitoring configurations
+│   ├── app.py                         # Streamlit fraud analytics dashboard
+│   └── prometheus.yml                 # Prometheus scraper configuration (Redis exporter)
 │
-├── data/                              # Local Storage & Lakehouse Partitions
+├── data/                              # Local storage and lakehouse partitions
 │   ├── batch_features.parquet         # Historical batch feature store output
-│   └── lakehouse/                     # Partitioned Parquet Lakehouse & DLQ quarantine files
+│   └── lakehouse/                     # Partitioned Parquet lakehouse and DLQ quarantine files
 │
-├── models/                            # Serialized Machine Learning Artifacts
-│   └── ensemble_fraud_model.joblib    # Trained model ensemble binary (XGBoost + LightGBM)
+├── models/                            # Serialized model artifacts
+│   └── ensemble_fraud_model.joblib    # Trained model ensemble binary (XGBoost and LightGBM)
 │
-├── tests/                             # Comprehensive Modular Test Suite (pytest)
-│   ├── test_api_serving.py            # FastAPI REST API serving & inference tests
-│   ├── test_config_logger.py          # Settings, ISO Logger & Ensemble verification tests
-│   ├── test_ml_training.py            # Cost Matrix & Decision Threshold tests
-│   ├── test_quality_gate.py           # Data Quality Gate & Quarantine tests
-│   ├── test_serving_latency_benchmark.py # Sub-50ms Warm-Path Serving SLA Latency Benchmark
-│   ├── test_streaming_sink.py         # DualPathRedisFeatureSink & DLQ Isolation tests
-│   └── test_utils_clients.py          # MinIO & Redis Client connection & health tests
+├── tests/                             # Test suite (pytest)
+│   ├── test_api_serving.py            # FastAPI REST API serving and inference tests
+│   ├── test_config_logger.py          # Settings, logger, and ensemble tests
+│   ├── test_ml_training.py            # Cost matrix and decision threshold tests
+│   ├── test_quality_gate.py           # Data quality gate and quarantine tests
+│   ├── test_serving_latency_benchmark.py # Sub-50ms serving latency benchmark tests
+│   ├── test_streaming_sink.py         # DualPathRedisFeatureSink and DLQ tests
+│   └── test_utils_clients.py          # MinIO and Redis client tests
 │
-├── conftest.py                        # Root Pytest Configuration & Mock Fixtures
+├── conftest.py                        # Test fixtures and configuration
 ├── docker-compose.yml                 # Full stack container configuration (Redpanda, Redis, MinIO, Prometheus)
 ├── requirements.txt                   # Dependencies manifest
 └── .env.example                       # Environment variables template
@@ -340,7 +369,7 @@ pip install -r requirements.txt
 
 ### 4. Run test suite
 
-Run the test suite across the 7 modules:
+Run the test suite:
 
 ```bash
 PYTHONPATH=. pytest -v
@@ -348,7 +377,7 @@ PYTHONPATH=. pytest -v
 
 ### 5. Run pipeline orchestration
 
-Run the 4-step Prefect orchestration pipeline to generate batch features, validate data quality, materialize features into Redis, run drift analysis, and train the model ensemble:
+Run the Prefect orchestration pipeline to generate batch features, validate data quality, materialize features to Redis, check for drift, and train the model ensemble:
 
 ```bash
 PYTHONPATH=. python src/orchestration/execute.py
