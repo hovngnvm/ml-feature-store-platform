@@ -8,7 +8,11 @@ An end-to-end fraud detection platform that serves XGBoost and LightGBM ensemble
 
 The platform evaluates incoming transactions against dual-path Redis and Feast features within a 50ms P95 latency SLA, pairing live alert triage in Streamlit with global SHAP attribution.
 
-![Real-time fraud detection and feature store console](docs/images/fraud_triage_console.png)
+![Real-time fraud detection and feature store console](docs/images/ui_scoring_console_dark.png)
+
+### Model performance and cost optimization
+
+![Model performance and cost matrix optimization](docs/images/ui_cost_optimization_tab.png)
 
 ### Model explainability
 
@@ -17,17 +21,17 @@ The platform evaluates incoming transactions against dual-path Redis and Feast f
 ### End-to-end inference trace
 
 ```
-Live Transaction (card_id: "5284", amount: 420.0)
+Live Transaction (card_id: "11556", amount: 250.0)
   │
   ├─► PyFlink / Redis (<= 0.03ms): 8 streaming velocity features
   ├─► Feast / MinIO Lakehouse: 6 historical batch aggregates
   └─► Python On-Demand (1.15ms P50): 2 derived interaction ratios
   │
   ▼  17-Feature Serving Vector Assembly
-Blended Model Ensemble (XGBoost 68.5% + LightGBM 78.7%)
+Blended Model Ensemble (XGBoost 22.0% + LightGBM 15.3%)
   │
   ▼  Cost-Optimal Decision Threshold Evaluator (theta* = 0.5800)
-Scored Verdict: is_fraud = 1, fraud_score = 0.7359, decision = FRAUD DETECTED (31.91ms E2E)
+Scored Verdict: is_fraud = 0, fraud_score = 0.1861, decision = APPROVED (< 50ms P95 SLA)
   │
   ▼  Streamlit Dashboard (:8501) & Prometheus Telemetry (:9090)
 Real-time Transaction Feed, Alert Triage, and Evidently AI Drift Reports
