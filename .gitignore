@@ -38,13 +38,12 @@ Thumbs.db
 # Docs & Knowledge Graph
 docs/*
 !docs/images/
-.diagram-design
 graphify-out/
+.unslop-anything/
 AGENTS.md
 
 # Project-Specific
 feature_repository/data/
-data/offline_feature_store/
 data/*.csv
 data/*.parquet
 !data/.gitkeep
